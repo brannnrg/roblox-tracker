@@ -201,8 +201,14 @@
     var activePlaceId = '';
 
     function closeDrawer() {
-        if (drawer) drawer.classList.remove('open');
-        if (backdrop) backdrop.classList.remove('open');
+        if (drawer) {
+            drawer.classList.remove('open');
+            drawer.setAttribute('aria-hidden', 'true');
+        }
+        if (backdrop) {
+            backdrop.classList.remove('open');
+            backdrop.setAttribute('aria-hidden', 'true');
+        }
     }
 
     function renderAreaChart(svg, values) {
@@ -258,7 +264,11 @@
         } catch (err) {}
 
         drawer.classList.add('open');
-        if (backdrop) backdrop.classList.add('open');
+        drawer.setAttribute('aria-hidden', 'false');
+        if (backdrop) {
+            backdrop.classList.add('open');
+            backdrop.setAttribute('aria-hidden', 'false');
+        }
     });
 
     if (copyIdBtn) {

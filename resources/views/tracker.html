@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/tracker.css?v=1">
+    <link rel="stylesheet" href="/css/tracker.css?v=3">
 </head>
 <body>
 
@@ -34,12 +34,12 @@
         </div>
 
         <div class="topbar-right">
-            <a class="btn btn-ghost btn-sm" href="https://ergigibrani.my.id">&larr; ergigibrani.my.id</a>
+            <a class="btn btn-ghost btn-sm" href="https://ergigibrani.my.id">&larr; <span class="hide-xs">ergigibrani.my.id</span><span class="show-xs">Profile</span></a>
             <form method="post" action="/sync" id="syncForm" style="margin:0;">
                 {{ csrf_field() }}
                 <button type="submit" class="btn btn-lime btn-sm" id="syncBtn">
                     <span class="sync-icon" aria-hidden="true">&#8635;</span>
-                    <span>Sync Live</span>
+                    <span><span class="hide-xs">Sync Live</span><span class="show-xs">Sync</span></span>
                 </button>
             </form>
         </div>

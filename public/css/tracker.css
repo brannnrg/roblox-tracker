@@ -1052,17 +1052,168 @@ button, input { font-family: inherit; font-size: inherit; }
 }
 .foot a:hover { color: var(--lime); }
 
-/* Responsive */
+/* Responsive — Tablet */
 @media (max-width: 1080px) {
     .hero-panel { grid-template-columns: 1fr; }
-    .podium-grid { grid-template-columns: 1fr; }
+    .podium-grid { grid-template-columns: repeat(3, minmax(260px, 1fr)); overflow-x: auto; padding-bottom: 6px; }
     .board-head, .map-row { grid-template-columns: 56px 1fr 124px 124px 86px; }
     .hide-md { display: none; }
 }
 
+.show-xs { display: none; }
+
+/* Responsive — Native App-Like Mobile UI (<= 720px) */
 @media (max-width: 720px) {
-    .board-head, .map-row { grid-template-columns: 48px 1fr 104px; padding: 0 12px; gap: 10px; }
+    .wrap { padding: 0 14px; }
+    .hide-xs { display: none; }
+    .show-xs { display: inline; }
+
+    /* Compact single-line Topbar (Zero overflow even at 360px!) */
+    .topbar-inner { height: 58px; gap: 8px; }
+    .brand-badge { width: 32px; height: 32px; font-size: 13px; border-radius: 9px; }
+    .brand-text strong { font-size: 15.5px; }
+    .brand-text small { display: none; }
+    .live-pill { display: none; }
+    .topbar-right { gap: 6px; }
+    .topbar-right .btn-sm { padding: 7px 11px; font-size: 12px; }
+
+    /* Hero & 2x2 KPI Bento */
+    .main-stage { padding-top: 18px; padding-bottom: 44px; }
+    .hero-panel { gap: 16px; margin-bottom: 24px; }
+    .kicker { font-size: 10px; margin-bottom: 6px; }
+    .hero-title { font-size: 27px; margin-bottom: 8px; }
+    .hero-sub { font-size: 13.5px; line-height: 1.5; }
+    .kpi-grid { gap: 8px; }
+    .kpi-card { padding: 13px 14px; border-radius: 12px; }
+    .kpi-label { font-size: 9.5px; letter-spacing: 0.08em; }
+    .kpi-value { font-size: 21px; margin: 4px 0 2px; }
+    .kpi-meta { font-size: 11px; }
+
+    /* Swipeable Horizontal Snap Podium Carousel */
+    .podium-sec { margin-bottom: 24px; }
+    .sec-head { margin-bottom: 12px; }
+    .sec-head h2 { font-size: 17px; }
+    .sec-hint { display: none; }
+
+    .podium-grid {
+        display: flex;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+        gap: 12px;
+        margin: 0 -14px;
+        padding: 2px 14px 10px;
+        scrollbar-width: none;
+    }
+    .podium-grid::-webkit-scrollbar { display: none; }
+
+    .podium-card {
+        flex: 0 0 84vw;
+        max-width: 340px;
+        scroll-snap-align: start;
+        padding: 16px;
+        border-radius: 16px;
+    }
+    .podium-icon-wrap { flex: 0 0 74px; width: 74px; height: 74px; border-radius: 14px; }
+    .podium-name { font-size: 16px; }
+    .podium-ccu { font-size: 14px; }
+    .podium-foot .sparkline { width: 84px; height: 28px; }
+
+    /* Clean Stacked Controls Bar */
+    .controls-bar { flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 14px; }
+    .controls-left { flex-direction: column; align-items: stretch; gap: 8px; }
+    .seg-tabs {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        width: 100%;
+    }
+    .seg-btn { padding: 7px 4px; font-size: 11px; text-align: center; white-space: nowrap; }
+    .search-box { width: 100%; min-width: 0; height: 42px; }
+    .track-form { width: 100%; }
+    .track-form input { flex: 1; width: auto; min-width: 0; height: 42px; }
+    .track-form .btn { height: 42px; padding: 0 14px; }
+
+    /* Mobile Card-Style Leaderboard (Large 60x60 Icons + Pinned Rank Badge) */
+    .board-wrap {
+        background: transparent;
+        border: none;
+        border-radius: 0;
+        overflow: visible;
+    }
+    .board-head { display: none; }
+    .board-body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
     .hide-sm { display: none; }
-    .row-icon-wrap { flex: 0 0 54px; width: 54px; height: 54px; }
-    .track-form, .track-form input, .search-box { width: 100%; }
+
+    .map-row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 14px;
+        border-radius: 14px;
+        background: linear-gradient(155deg, rgba(21, 28, 43, 0.96), rgba(13, 18, 29, 0.96));
+        border: 1px solid var(--border);
+    }
+
+    /* Pin Rank Badge cleanly onto top-left corner of the large 60x60 icon */
+    .cell-rank {
+        position: absolute;
+        top: 8px;
+        left: 10px;
+        z-index: 3;
+        flex-direction: row;
+        gap: 0;
+    }
+    .rank-num {
+        font-size: 11px;
+        line-height: 1;
+        padding: 3px 6px;
+        border-radius: 6px;
+        background: rgba(9, 12, 18, 0.88);
+        border: 1px solid var(--border-hi);
+        color: var(--text);
+    }
+    .rank-num.is-top {
+        background: var(--lime);
+        border-color: var(--lime);
+        color: #090C12;
+    }
+    .rank-delta { display: none; }
+
+    .cell-map { gap: 12px; }
+    .row-icon-wrap { flex: 0 0 60px; width: 60px; height: 60px; border-radius: 13px; }
+    .row-title { font-size: 14.5px; }
+    .row-genre { display: none; }
+    .row-sub { font-size: 11.5px; margin: 2px 0 6px; }
+    .ccu-bar-track { max-width: 140px; }
+
+    .cell-num { text-align: right; }
+    .ccu-val { font-size: 15px; }
+    .delta-txt { font-size: 10px; }
+
+    /* Native Mobile Bottom-Sheet Drawer */
+    .inspector-drawer {
+        top: auto;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100%;
+        max-height: 86vh;
+        border-radius: 22px 22px 0 0;
+        border-bottom: none;
+        padding: 18px 18px 24px;
+        gap: 14px;
+        transform: translateY(105%);
+    }
+    .inspector-drawer.open { transform: translateY(0); }
+    .drawer-icon { width: 82px; height: 82px; flex: 0 0 82px; border-radius: 15px; }
+    .drawer-title { font-size: 18px; }
+    .d-kpi strong { font-size: 16px; }
+    .area-chart { height: 112px; }
+
+    .foot { flex-direction: column; align-items: center; text-align: center; gap: 6px; }
 }
