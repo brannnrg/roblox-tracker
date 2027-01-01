@@ -18,13 +18,13 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>GROWBLOX — World Farming Tracker</title>
-    <meta name="description" content="Catat world farming Growtopia & Growblox per akun: hitung otomatis waktu plant, panen real-time, dan status world ready.">
+    <title>GROWBLOX — World Farming &amp; Account Tracker</title>
+    <meta name="description" content="Catat world farming Growtopia & Growblox per akun: hitung otomatis waktu plant, panen real-time, proses break, nick akun kerja, dan tracking akun Lv.10+.">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/style.css?v=2">
+    <link rel="stylesheet" href="/css/style.css?v=3">
 </head>
 <body>
 
@@ -83,10 +83,10 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
         <section class="auth-hero">
             <div class="auth-pitch">
                 <div class="pill-live"><span class="pulse-dot"></span> GROWTOPIA &amp; GROWBLOX FARMING CONSOLE</div>
-                <h1>Pantau Semua World Farm Kamu Secara Real-Time.</h1>
+                <h1>Pantau World Farm, Proses Break, &amp; Akun Kerja Kamu.</h1>
                 <p class="pitch-lead">
-                    Catat setiap world farming, waktu tanam (<em>plant</em>), estimasi panen otomatis dengan
-                    hitung mundur per detik, dan lihat langsung world mana saja yang sudah <strong>READY PANEN</strong>.
+                    Catat setiap world farming, hitung mundur panen real-time, lacak <strong>Proses Break</strong> lengkap dengan
+                    <strong>Nick Akun yang sedang kerja</strong>, serta kelola akun <strong>Ready Farm (Lv.10+)</strong> vs yang masih grinding.
                 </p>
 
                 <div class="feature-grid">
@@ -94,28 +94,28 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
                         <div class="feat-badge">01</div>
                         <div>
                             <strong>Private Per Akun</strong>
-                            <span>Tiap akun punya daftar world &amp; catatan farming masing-masing.</span>
+                            <span>Tiap akun login punya daftar world, proses break, &amp; data akun farm sendiri.</span>
                         </div>
                     </div>
                     <div class="feat-item">
                         <div class="feat-badge">02</div>
                         <div>
-                            <strong>Preset Bibit Akurat</strong>
-                            <span>Laser Grid, Chand, Pepper, FTank, Sorcerer, Science Station &amp; Custom.</span>
+                            <strong>Siklus Lengkap 4 Status</strong>
+                            <span>Ready Panen &rarr; Proses Break (Nick Kerja) &rarr; Siap Plant &rarr; Sedang Tumbuh.</span>
                         </div>
                     </div>
                     <div class="feat-item">
                         <div class="feat-badge">03</div>
                         <div>
-                            <strong>1-Klik Plant &amp; Panen</strong>
-                            <span>Reset timer tanam ulang atau tandai selesai panen dalam satu klik.</span>
+                            <strong>Data Akun Lv.10+ Gate</strong>
+                            <span>Pisahkan akun baru yang masih grinding (&lt;Lv.10) vs akun Ready Farm (Lv.10+).</span>
                         </div>
                     </div>
                     <div class="feat-item">
                         <div class="feat-badge">04</div>
                         <div>
-                            <strong>Notifikasi Ready</strong>
-                            <span>Filter instan world siap panen + peringatan otomatis saat timer 00:00:00.</span>
+                            <strong>Preset Bibit &amp; Notif Ready</strong>
+                            <span>Laser Grid, Chand, Pepper, FTank, Sorcerer, Custom + notifikasi otomatis.</span>
                         </div>
                     </div>
                 </div>
@@ -176,82 +176,146 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
         </section>
 
     <?php else: ?>
-        <!-- ==================== FARMING DASHBOARD (SUDAH LOGIN) ==================== -->
+        <!-- ==================== FARMING & ACCOUNT DASHBOARD (SUDAH LOGIN) ==================== -->
         <section class="dash-head">
             <div>
                 <div class="pill-live"><span class="pulse-dot"></span> LIVE TIMER &middot; <span id="liveClock">--:--:-- WIB</span></div>
-                <h1>World Farming Dashboard</h1>
-                <p class="dash-sub">Catatan private milik <strong>@<?= esc($user['username']) ?></strong> &mdash; pantau kapan plant, kapan panen, dan world yang siap dipanen.</p>
+                <h1>Growblox Farm Console</h1>
+                <p class="dash-sub">Catatan private milik <strong>@<?= esc($user['username']) ?></strong> &mdash; kelola world panen/break &amp; akun farm Lv.10+.</p>
             </div>
             <div class="dash-actions">
+                <button type="button" class="btn btn-outline" id="btnAddAccount">+ Tambah Akun</button>
                 <button type="button" class="btn btn-primary" id="btnAddWorld">+ Tambah World</button>
             </div>
         </section>
 
-        <!-- 4 Live KPI Cards -->
-        <section class="kpi-grid">
-            <div class="kpi-card kpi-ready" data-quick-filter="ready">
-                <div class="kpi-top">
-                    <span>READY PANEN</span>
-                    <span class="kpi-tag tag-ready">SIAP!</span>
+        <!-- Primary View Tabs: World Farming vs Data Akun Farm -->
+        <nav class="main-tabs" role="tablist">
+            <button type="button" class="main-tab active" data-main-tab="worlds">
+                <span>World Farming</span>
+                <span class="tab-count" id="tabWorldCount">0</span>
+            </button>
+            <button type="button" class="main-tab" data-main-tab="accounts">
+                <span>Data Akun Farm</span>
+                <span class="tab-count tab-count-lime" id="tabAccReadyCount">0 Ready</span>
+            </button>
+        </nav>
+
+        <!-- ==================== TAB 1: WORLD FARMING ==================== -->
+        <div id="viewWorlds">
+            <section class="kpi-grid">
+                <div class="kpi-card kpi-ready" data-quick-filter="ready">
+                    <div class="kpi-top">
+                        <span>READY PANEN</span>
+                        <span class="kpi-tag tag-ready">SIAP!</span>
+                    </div>
+                    <div class="kpi-val" id="statReady">0</div>
+                    <div class="kpi-foot">World siap dipanen sekarang</div>
                 </div>
-                <div class="kpi-val" id="statReady">0</div>
-                <div class="kpi-foot">World siap dipanen sekarang</div>
-            </div>
 
-            <div class="kpi-card kpi-growing" data-quick-filter="growing">
-                <div class="kpi-top">
-                    <span>SEDANG TUMBUH</span>
-                    <span class="kpi-tag tag-growing">GROWING</span>
+                <div class="kpi-card kpi-breaking" data-quick-filter="breaking">
+                    <div class="kpi-top">
+                        <span>PROSES BREAK</span>
+                        <span class="kpi-tag tag-breaking">BREAKING</span>
+                    </div>
+                    <div class="kpi-val" id="statBreaking">0</div>
+                    <div class="kpi-foot" id="statBreakingWorkers">Belum ada yang break</div>
                 </div>
-                <div class="kpi-val" id="statGrowing">0</div>
-                <div class="kpi-foot" id="statNextHarvest">Belum ada timer aktif</div>
-            </div>
 
-            <div class="kpi-card kpi-empty" data-quick-filter="empty">
-                <div class="kpi-top">
-                    <span>SIAP PLANT</span>
-                    <span class="kpi-tag tag-empty">KOSONG</span>
+                <div class="kpi-card kpi-growing" data-quick-filter="growing">
+                    <div class="kpi-top">
+                        <span>SEDANG TUMBUH</span>
+                        <span class="kpi-tag tag-growing">GROWING</span>
+                    </div>
+                    <div class="kpi-val" id="statGrowing">0</div>
+                    <div class="kpi-foot" id="statNextHarvest">Belum ada timer aktif</div>
                 </div>
-                <div class="kpi-val" id="statEmpty">0</div>
-                <div class="kpi-foot">World kosong siap ditanam</div>
-            </div>
 
-            <div class="kpi-card" data-quick-filter="all">
-                <div class="kpi-top">
-                    <span>TOTAL WORLD</span>
-                    <span class="kpi-tag">TRACKED</span>
+                <div class="kpi-card kpi-empty" data-quick-filter="empty">
+                    <div class="kpi-top">
+                        <span>SIAP PLANT</span>
+                        <span class="kpi-tag tag-empty">KOSONG</span>
+                    </div>
+                    <div class="kpi-val" id="statEmpty">0</div>
+                    <div class="kpi-foot" id="statTrees">0 pohon tercatat</div>
                 </div>
-                <div class="kpi-val" id="statTotal">0</div>
-                <div class="kpi-foot" id="statTrees">0 pohon tercatat</div>
-            </div>
-        </section>
+            </section>
 
-        <!-- Filter Pills + Search + Sort -->
-        <section class="controls-bar">
-            <div class="filter-pills" id="filterPills" role="tablist">
-                <button type="button" class="pill active" data-filter="all">Semua</button>
-                <button type="button" class="pill" data-filter="ready">Ready Panen</button>
-                <button type="button" class="pill" data-filter="growing">Sedang Tumbuh</button>
-                <button type="button" class="pill" data-filter="empty">Siap Plant</button>
-            </div>
+            <section class="controls-bar">
+                <div class="filter-pills" id="filterPills" role="tablist">
+                    <button type="button" class="pill active" data-filter="all">Semua</button>
+                    <button type="button" class="pill" data-filter="ready">Ready Panen</button>
+                    <button type="button" class="pill" data-filter="breaking">Proses Break</button>
+                    <button type="button" class="pill" data-filter="growing">Sedang Tumbuh</button>
+                    <button type="button" class="pill" data-filter="empty">Siap Plant</button>
+                </div>
 
-            <div class="search-sort">
-                <input type="text" id="searchInput" placeholder="Cari nama world / bibit..." aria-label="Cari world">
-                <select id="sortSelect" aria-label="Urutkan world">
-                    <option value="soonest">Urut: Terdekat Panen</option>
-                    <option value="name">Urut: Nama World A-Z</option>
-                    <option value="newest">Urut: Terbaru Ditambah</option>
-                </select>
-            </div>
-        </section>
+                <div class="search-sort">
+                    <input type="text" id="searchInput" placeholder="Cari world / bibit / nick..." aria-label="Cari world">
+                    <select id="sortSelect" aria-label="Urutkan world">
+                        <option value="soonest">Urut: Prioritas (Ready/Break)</option>
+                        <option value="name">Urut: Nama World A-Z</option>
+                        <option value="newest">Urut: Terbaru Ditambah</option>
+                    </select>
+                </div>
+            </section>
 
-        <!-- World Cards Grid -->
-        <section class="worlds-grid" id="worldsGrid">
-            <div class="empty-box">Memuat data world farming...</div>
-        </section>
+            <section class="worlds-grid" id="worldsGrid">
+                <div class="empty-box">Memuat data world farming...</div>
+            </section>
+        </div>
 
-        <!-- Modal Tambah / Edit World -->
+        <!-- ==================== TAB 2: DATA AKUN FARM (READY LV.10+ vs GRINDING) ==================== -->
+        <div id="viewAccounts" hidden>
+            <section class="kpi-grid kpi-grid-3">
+                <div class="kpi-card kpi-ready" data-acc-quick="ready">
+                    <div class="kpi-top">
+                        <span>READY FARM (LV.10+)</span>
+                        <span class="kpi-tag tag-ready">SIAP KERJA</span>
+                    </div>
+                    <div class="kpi-val" id="accStatReady">0</div>
+                    <div class="kpi-foot">Akun Lv.10+ yang sedang idle</div>
+                </div>
+
+                <div class="kpi-card kpi-breaking" data-acc-quick="working">
+                    <div class="kpi-top">
+                        <span>LAGI KERJA</span>
+                        <span class="kpi-tag tag-breaking">WORKING</span>
+                    </div>
+                    <div class="kpi-val" id="accStatWorking">0</div>
+                    <div class="kpi-foot">Sedang ditugaskan di world</div>
+                </div>
+
+                <div class="kpi-card kpi-empty" data-acc-quick="grinding">
+                    <div class="kpi-top">
+                        <span>GRINDING (&lt; LV.10)</span>
+                        <span class="kpi-tag tag-empty">BELUM READY</span>
+                    </div>
+                    <div class="kpi-val" id="accStatGrinding">0</div>
+                    <div class="kpi-foot">Harus capai Lv.10 dulu agar bisa kerja</div>
+                </div>
+            </section>
+
+            <section class="controls-bar">
+                <div class="filter-pills" id="accFilterPills" role="tablist">
+                    <button type="button" class="pill active" data-acc-filter="all">Semua Akun</button>
+                    <button type="button" class="pill" data-acc-filter="ready">Ready Farm (Lv.10+)</button>
+                    <button type="button" class="pill" data-acc-filter="working">Lagi Kerja</button>
+                    <button type="button" class="pill" data-acc-filter="grinding">Grinding (&lt;Lv.10)</button>
+                </div>
+
+                <div class="search-sort">
+                    <input type="text" id="accSearchInput" placeholder="Cari nick akun..." aria-label="Cari akun">
+                    <button type="button" class="btn btn-primary btn-sm" id="btnAddAccount2">+ Tambah Akun</button>
+                </div>
+            </section>
+
+            <section class="accounts-grid" id="accountsGrid">
+                <div class="empty-box">Memuat data akun farm...</div>
+            </section>
+        </div>
+
+        <!-- ==================== MODAL TAMBAH / EDIT WORLD ==================== -->
         <div class="modal-backdrop" id="worldModal" hidden>
             <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
                 <div class="modal-head">
@@ -308,14 +372,23 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
                         </div>
                     </div>
 
-                    <div class="field">
-                        <label for="fPlantMode">Status Penanaman Saat Ini</label>
-                        <select id="fPlantMode">
-                            <option value="now">Tanam Sekarang (mulai hitung dari detik ini)</option>
-                            <option value="remaining">Sudah Ditanam (masukkan sisa waktu panen)</option>
-                            <option value="empty">Kosong / Siap Plant (belum ditanam)</option>
-                            <option value="keep" id="optKeep" hidden>Pertahankan Timer Saat Ini</option>
-                        </select>
+                    <div class="form-row">
+                        <div class="field">
+                            <label for="fPlantMode">Status World Saat Ini</label>
+                            <select id="fPlantMode">
+                                <option value="now">Tanam Sekarang (mulai hitung)</option>
+                                <option value="remaining">Sudah Ditanam (isi sisa waktu)</option>
+                                <option value="breaking">Proses Break (sedang di-break)</option>
+                                <option value="empty">Kosong / Siap Plant</option>
+                                <option value="keep" id="optKeep" hidden>Pertahankan Status Saat Ini</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="fWorkerSelect">Akun Kerja (Ready Lv.10+)</label>
+                            <select id="fWorkerSelect">
+                                <option value="">-- Tidak ada / Manual --</option>
+                            </select>
+                        </div>
                     </div>
 
                     <div class="field" id="remainingWrap" hidden>
@@ -337,6 +410,11 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
                     </div>
 
                     <div class="field">
+                        <label for="fWorkerNick">Atau Ketik Nick Kerja Manual (opsional)</label>
+                        <input id="fWorkerNick" type="text" placeholder="Kosongkan jika sudah pilih dari daftar akun di atas" maxlength="48">
+                    </div>
+
+                    <div class="field">
                         <label for="fNotes">Catatan (opsional)</label>
                         <input id="fNotes" type="text" placeholder="Contoh: Full plat, ada Magplant / pintu sebelah kanan" maxlength="255">
                     </div>
@@ -344,6 +422,75 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
                     <div class="modal-foot">
                         <button type="button" class="btn btn-outline" id="modalCancel">Batal</button>
                         <button type="submit" class="btn btn-primary" id="modalSubmit">Simpan World</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- ==================== MODAL MULAI BREAK (PILIH NICK AKUN KERJA) ==================== -->
+        <div class="modal-backdrop" id="breakModal" hidden>
+            <div class="modal-card modal-card-sm" role="dialog" aria-modal="true" aria-labelledby="breakModalTitle">
+                <div class="modal-head">
+                    <h2 id="breakModalTitle">Mulai Proses Break</h2>
+                    <button type="button" class="modal-close" id="breakClose" aria-label="Tutup">&times;</button>
+                </div>
+
+                <form id="breakForm">
+                    <input type="hidden" id="bWorldId" value="">
+                    <p class="modal-desc" id="bWorldDesc">Pilih akun <strong>Ready Farm (Lv.10+)</strong> yang akan mengerjakan proses break di world ini.</p>
+
+                    <div class="field">
+                        <label for="bWorkerSelect">Pilih Akun Ready Farm (Lv.10+)</label>
+                        <select id="bWorkerSelect">
+                            <option value="">-- Tanpa akun / Manual --</option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label for="bWorkerNick">Atau Ketik Nick Manual (opsional)</label>
+                        <input id="bWorkerNick" type="text" placeholder="Contoh: GrowWorker01" maxlength="48">
+                    </div>
+
+                    <div class="modal-foot">
+                        <button type="button" class="btn btn-outline" id="breakCancel">Batal</button>
+                        <button type="submit" class="btn btn-violet">Mulai Break Sekarang</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- ==================== MODAL TAMBAH / EDIT AKUN FARM ==================== -->
+        <div class="modal-backdrop" id="accountModal" hidden>
+            <div class="modal-card modal-card-sm" role="dialog" aria-modal="true" aria-labelledby="accModalTitle">
+                <div class="modal-head">
+                    <h2 id="accModalTitle">Tambah Akun Farm</h2>
+                    <button type="button" class="modal-close" id="accClose" aria-label="Tutup">&times;</button>
+                </div>
+
+                <form id="accountForm">
+                    <input type="hidden" id="aId" value="">
+
+                    <div class="form-row">
+                        <div class="field">
+                            <label for="aNick">Nick / GrowID</label>
+                            <input id="aNick" type="text" placeholder="Contoh: BotLGrid01" required minlength="2" maxlength="48">
+                        </div>
+                        <div class="field">
+                            <label for="aLevel">Level Saat Ini</label>
+                            <input id="aLevel" type="number" min="1" max="125" value="1" required>
+                        </div>
+                    </div>
+
+                    <div class="lvl-hint" id="aLevelHint">Level &lt; 10 &rarr; Status otomatis <strong>Grinding</strong> (belum bisa dijadikan akun kerja).</div>
+
+                    <div class="field">
+                        <label for="aNotes">Catatan Akun (opsional)</label>
+                        <input id="aNotes" type="text" placeholder="Contoh: Pakai Pickaxe / Rayman / akun baru" maxlength="255">
+                    </div>
+
+                    <div class="modal-foot">
+                        <button type="button" class="btn btn-outline" id="accCancel">Batal</button>
+                        <button type="submit" class="btn btn-primary">Simpan Akun</button>
                     </div>
                 </form>
             </div>
@@ -360,6 +507,6 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
 
 <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-<script src="/js/app.js?v=1"></script>
+<script src="/js/app.js?v=2"></script>
 </body>
 </html>

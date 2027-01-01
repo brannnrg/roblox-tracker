@@ -18,44 +18,112 @@ function format_world_row(array $r): array
     $nowTs     = time();
     $plantedTs = ! empty($r['planted_at']) ? strtotime((string) $r['planted_at']) : null;
     $harvestTs = ! empty($r['harvest_at']) ? strtotime((string) $r['harvest_at']) : null;
+    $breakTs   = ! empty($r['break_started_at']) ? strtotime((string) $r['break_started_at']) : null;
 
     $computedStatus = 'empty';
-    if ($r['status'] === 'growing' && $harvestTs !== null) {
+    if ($r['status'] === 'breaking') {
+        $computedStatus = 'breaking';
+    } elseif ($r['status'] === 'growing' && $harvestTs !== null) {
         $computedStatus = ($harvestTs <= $nowTs) ? 'ready' : 'growing';
     }
 
     return [
-        'id'               => (int) $r['id'],
-        'world_name'       => (string) $r['world_name'],
-        'farmable'         => (string) $r['farmable'],
-        'preset_key'       => (string) $r['preset_key'],
-        'duration_minutes' => (int) $r['duration_minutes'],
-        'tree_count'       => (int) $r['tree_count'],
-        'status'           => $computedStatus,
-        'planted_at'       => $r['planted_at'],
-        'harvest_at'       => $r['harvest_at'],
-        'planted_ts'       => $plantedTs,
-        'harvest_ts'       => $harvestTs,
-        'total_harvests'   => (int) $r['total_harvests'],
-        'notes'            => (string) ($r['notes'] ?? ''),
+        'id'                => (int) $r['id'],
+        'world_name'        => (string) $r['world_name'],
+        'farmable'          => (string) $r['farmable'],
+        'preset_key'        => (string) $r['preset_key'],
+        'duration_minutes'  => (int) $r['duration_minutes'],
+        'tree_count'        => (int) $r['tree_count'],
+        'status'            => $computedStatus,
+        'planted_at'        => $r['planted_at'],
+        'harvest_at'        => $r['harvest_at'],
+        'planted_ts'        => $plantedTs,
+        'harvest_ts'        => $harvestTs,
+        'break_started_ts'  => $breakTs,
+        'worker_account_id' => $r['worker_account_id'] !== null ? (int) $r['worker_account_id'] : null,
+        'worker_nick'       => (string) ($r['joined_worker_nick'] ?? $r['worker_nick'] ?? ''),
+        'worker_level'      => isset($r['joined_worker_level']) ? (int) $r['joined_worker_level'] : null,
+        'total_harvests'    => (int) $r['total_harvests'],
+        'notes'             => (string) ($r['notes'] ?? ''),
     ];
 }
 
-function fetch_user_worlds(int $userId): array
+function fetch_user_state(int $userId): array
 {
-    $stmt = db()->prepare('SELECT * FROM farm_worlds WHERE user_id = ? ORDER BY id DESC');
-    $stmt->execute([$userId]);
-    $rows = $stmt->fetchAll();
-    return array_map('format_world_row', $rows);
+    $pdo = db();
+
+    $wStmt = $pdo->prepare(
+        'SELECT w.*, a.nick AS joined_worker_nick, a.level AS joined_worker_level
+         FROM farm_worlds w
+         LEFT JOIN farm_accounts a ON a.id = w.worker_account_id AND a.user_id = w.user_id
+         WHERE w.user_id = ?
+         ORDER BY w.id DESC'
+    );
+    $wStmt->execute([$userId]);
+    $worlds = array_map('format_world_row', $wStmt->fetchAll());
+
+    // Peta akun yang sedang dipakai kerja di world mana
+    $workingMap = [];
+    foreach ($worlds as $w) {
+        if ($w['worker_account_id'] !== null && in_array($w['status'], ['breaking', 'ready', 'growing'], true)) {
+            $workingMap[$w['worker_account_id']] = [
+                'world_id'   => $w['id'],
+                'world_name' => $w['world_name'],
+                'status'     => $w['status'],
+            ];
+        }
+    }
+
+    $aStmt = $pdo->prepare('SELECT * FROM farm_accounts WHERE user_id = ? ORDER BY level DESC, id DESC');
+    $aStmt->execute([$userId]);
+    $accounts = [];
+    foreach ($aStmt->fetchAll() as $a) {
+        $aid   = (int) $a['id'];
+        $lvl   = (int) $a['level'];
+        $job   = $workingMap[$aid] ?? null;
+        $state = $lvl < 10 ? 'grinding' : ($job ? 'working' : 'ready');
+
+        $accounts[] = [
+            'id'            => $aid,
+            'nick'          => (string) $a['nick'],
+            'level'         => $lvl,
+            'is_ready_farm' => $lvl >= 10,
+            'state'         => $state, // 'grinding' | 'ready' | 'working'
+            'working_world' => $job ? $job['world_name'] : null,
+            'notes'         => (string) ($a['notes'] ?? ''),
+        ];
+    }
+
+    return [
+        'server_time' => time(),
+        'worlds'      => $worlds,
+        'accounts'    => $accounts,
+    ];
 }
 
-// GET /api.php -> daftar semua world milik akun yang sedang login
+function resolve_worker(PDO $pdo, int $userId, $rawAccId, string $rawNick): array
+{
+    $accId = is_numeric($rawAccId) && (int) $rawAccId > 0 ? (int) $rawAccId : null;
+    if ($accId !== null) {
+        $stmt = $pdo->prepare('SELECT id, nick, level FROM farm_accounts WHERE id = ? AND user_id = ? LIMIT 1');
+        $stmt->execute([$accId, $userId]);
+        $acc = $stmt->fetch();
+        if (! $acc) {
+            json_response(['ok' => false, 'error' => 'Akun farm yang dipilih tidak ditemukan.'], 422);
+        }
+        if ((int) $acc['level'] < 10) {
+            json_response(['ok' => false, 'error' => "Akun {$acc['nick']} masih Lv.{$acc['level']}! Harus grinding sampai minimal Lv.10 dulu sebelum bisa kerja."], 422);
+        }
+        return [(int) $acc['id'], (string) $acc['nick']];
+    }
+
+    $nick = mb_substr(trim($rawNick), 0, 48);
+    return [null, $nick !== '' ? $nick : null];
+}
+
+// GET /api.php -> kembalikan seluruh worlds & accounts milik user login
 if ($method === 'GET') {
-    json_response([
-        'ok'          => true,
-        'server_time' => time(),
-        'worlds'      => fetch_user_worlds($userId),
-    ]);
+    json_response(array_merge(['ok' => true], fetch_user_state($userId)));
 }
 
 // POST /api.php -> semua mutasi wajib CSRF
@@ -75,6 +143,77 @@ if ($method === 'POST') {
     $presets = farm_presets();
     $pdo     = db();
 
+    // ==================== CRUD DATA AKUN FARM (LVL 10 RULE) ====================
+    if ($action === 'acc_create' || $action === 'acc_update') {
+        $nick  = trim((string) ($data['nick'] ?? ''));
+        $level = max(1, min(125, (int) ($data['level'] ?? 1)));
+        $notes = mb_substr(trim((string) ($data['notes'] ?? '')), 0, 255);
+
+        if (mb_strlen($nick) < 2 || mb_strlen($nick) > 48) {
+            json_response(['ok' => false, 'error' => 'Nick / GrowID akun wajib 2–48 karakter.'], 422);
+        }
+
+        if ($action === 'acc_create') {
+            $ins = $pdo->prepare('INSERT INTO farm_accounts (user_id, nick, level, notes) VALUES (?, ?, ?, ?)');
+            $ins->execute([$userId, $nick, $level, $notes !== '' ? $notes : null]);
+            $msg = $level >= 10
+                ? "Akun {$nick} (Lv.{$level}) ditambahkan — status READY FARM!"
+                : "Akun {$nick} (Lv.{$level}) ditambahkan — perlu grinding ke Lv.10.";
+            json_response(array_merge(['ok' => true, 'message' => $msg], fetch_user_state($userId)));
+        }
+
+        $id  = (int) ($data['id'] ?? 0);
+        $upd = $pdo->prepare('UPDATE farm_accounts SET nick = ?, level = ?, notes = ? WHERE id = ? AND user_id = ?');
+        $upd->execute([$nick, $level, $notes !== '' ? $notes : null, $id, $userId]);
+        if ($upd->rowCount() === 0) {
+            // Cek apakah memang ada (bisa saja nilai tidak berubah)
+            $chk = $pdo->prepare('SELECT id FROM farm_accounts WHERE id = ? AND user_id = ?');
+            $chk->execute([$id, $userId]);
+            if (! $chk->fetch()) {
+                json_response(['ok' => false, 'error' => 'Akun tidak ditemukan.'], 404);
+            }
+        }
+        // Sinkronkan nick di world jika akun sedang bekerja; jika turun < 10 lepas dari world
+        if ($level < 10) {
+            $pdo->prepare('UPDATE farm_worlds SET worker_account_id = NULL, worker_nick = NULL WHERE worker_account_id = ? AND user_id = ?')
+                ->execute([$id, $userId]);
+        } else {
+            $pdo->prepare('UPDATE farm_worlds SET worker_nick = ? WHERE worker_account_id = ? AND user_id = ?')
+                ->execute([$nick, $id, $userId]);
+        }
+
+        json_response(array_merge(['ok' => true, 'message' => "Akun {$nick} (Lv.{$level}) diperbarui."], fetch_user_state($userId)));
+    }
+
+    if ($action === 'acc_level_up') {
+        $id  = (int) ($data['id'] ?? 0);
+        $chk = $pdo->prepare('SELECT id, nick, level FROM farm_accounts WHERE id = ? AND user_id = ? LIMIT 1');
+        $chk->execute([$id, $userId]);
+        $acc = $chk->fetch();
+        if (! $acc) {
+            json_response(['ok' => false, 'error' => 'Akun tidak ditemukan.'], 404);
+        }
+        $newLvl = min(125, (int) $acc['level'] + 1);
+        $pdo->prepare('UPDATE farm_accounts SET level = ? WHERE id = ? AND user_id = ?')
+            ->execute([$newLvl, $id, $userId]);
+
+        $msg = $newLvl === 10
+            ? "LEVEL UP! {$acc['nick']} mencapai Lv.10 — sekarang READY FARM & bisa kerja!"
+            : "{$acc['nick']} naik ke Lv.{$newLvl}.";
+        json_response(array_merge(['ok' => true, 'message' => $msg], fetch_user_state($userId)));
+    }
+
+    if ($action === 'acc_delete') {
+        $id  = (int) ($data['id'] ?? 0);
+        $del = $pdo->prepare('DELETE FROM farm_accounts WHERE id = ? AND user_id = ?');
+        $del->execute([$id, $userId]);
+        if ($del->rowCount() < 1) {
+            json_response(['ok' => false, 'error' => 'Akun tidak ditemukan.'], 404);
+        }
+        json_response(array_merge(['ok' => true, 'message' => 'Akun farm dihapus.'], fetch_user_state($userId)));
+    }
+
+    // ==================== CRUD WORLD FARMING ====================
     if ($action === 'create' || $action === 'update') {
         $worldName = strtoupper(trim((string) ($data['world_name'] ?? '')));
         $worldName = preg_replace('/[^A-Z0-9_\- ]/', '', $worldName) ?? '';
@@ -91,10 +230,10 @@ if ($method === 'POST') {
         if ($duration < 1 && $presetKey !== 'custom') {
             $duration = (int) $presets[$presetKey]['minutes'];
         }
-        $duration  = max(1, min(525600, $duration)); // 1 menit s.d. 1 tahun
+        $duration  = max(1, min(525600, $duration));
         $treeCount = max(0, min(100000, (int) ($data['tree_count'] ?? 0)));
         $notes     = mb_substr(trim((string) ($data['notes'] ?? '')), 0, 255);
-        $plantMode = (string) ($data['plant_mode'] ?? 'now'); // 'now' | 'remaining' | 'empty' | 'keep'
+        $plantMode = (string) ($data['plant_mode'] ?? 'now'); // 'now' | 'remaining' | 'breaking' | 'empty' | 'keep'
 
         if (mb_strlen($worldName) < 1 || mb_strlen($worldName) > 48) {
             json_response(['ok' => false, 'error' => 'Nama world wajib diisi (1–48 karakter).'], 422);
@@ -103,9 +242,17 @@ if ($method === 'POST') {
             json_response(['ok' => false, 'error' => 'Nama bibit / farmable wajib diisi.'], 422);
         }
 
-        $status    = 'empty';
-        $plantedAt = null;
-        $harvestAt = null;
+        [$workerAccId, $workerNick] = resolve_worker(
+            $pdo,
+            $userId,
+            $data['worker_account_id'] ?? null,
+            (string) ($data['worker_nick'] ?? '')
+        );
+
+        $status         = 'empty';
+        $plantedAt      = null;
+        $harvestAt      = null;
+        $breakStartedAt = null;
 
         if ($plantMode === 'now') {
             $now       = time();
@@ -120,28 +267,30 @@ if ($method === 'POST') {
             $status    = 'growing';
             $plantedAt = date('Y-m-d H:i:s', $plantedTs);
             $harvestAt = date('Y-m-d H:i:s', $harvestTs);
+        } elseif ($plantMode === 'breaking') {
+            $status         = 'breaking';
+            $breakStartedAt = date('Y-m-d H:i:s');
         }
 
         if ($action === 'create') {
             $stmt = $pdo->prepare(
-                'INSERT INTO farm_worlds (user_id, world_name, farmable, preset_key, duration_minutes, tree_count, status, planted_at, harvest_at, notes)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO farm_worlds
+                    (user_id, world_name, farmable, preset_key, duration_minutes, tree_count, status, planted_at, harvest_at, break_started_at, worker_account_id, worker_nick, notes)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $stmt->execute([
                 $userId, $worldName, $farmable, $presetKey, $duration, $treeCount,
-                $status, $plantedAt, $harvestAt, $notes !== '' ? $notes : null,
+                $status, $plantedAt, $harvestAt, $breakStartedAt, $workerAccId, $workerNick,
+                $notes !== '' ? $notes : null,
             ]);
 
-            json_response([
-                'ok'          => true,
-                'message'     => "World {$worldName} berhasil ditambahkan!",
-                'server_time' => time(),
-                'worlds'      => fetch_user_worlds($userId),
-            ]);
+            json_response(array_merge([
+                'ok'      => true,
+                'message' => "World {$worldName} berhasil ditambahkan!",
+            ], fetch_user_state($userId)));
         }
 
-        // UPDATE existing world (strictly owned by $userId)
-        $id = (int) ($data['id'] ?? 0);
+        $id  = (int) ($data['id'] ?? 0);
         $own = $pdo->prepare('SELECT * FROM farm_worlds WHERE id = ? AND user_id = ? LIMIT 1');
         $own->execute([$id, $userId]);
         $existing = $own->fetch();
@@ -150,32 +299,66 @@ if ($method === 'POST') {
         }
 
         if ($plantMode === 'keep') {
-            $status    = (string) $existing['status'];
-            $plantedAt = $existing['planted_at'];
-            $harvestAt = $existing['harvest_at'];
+            $status         = (string) $existing['status'];
+            $plantedAt      = $existing['planted_at'];
+            $harvestAt      = $existing['harvest_at'];
+            $breakStartedAt = $existing['break_started_at'];
         }
 
         $upd = $pdo->prepare(
             'UPDATE farm_worlds
              SET world_name = ?, farmable = ?, preset_key = ?, duration_minutes = ?, tree_count = ?,
-                 status = ?, planted_at = ?, harvest_at = ?, notes = ?
+                 status = ?, planted_at = ?, harvest_at = ?, break_started_at = ?,
+                 worker_account_id = ?, worker_nick = ?, notes = ?
              WHERE id = ? AND user_id = ?'
         );
         $upd->execute([
             $worldName, $farmable, $presetKey, $duration, $treeCount,
-            $status, $plantedAt, $harvestAt, $notes !== '' ? $notes : null,
+            $status, $plantedAt, $harvestAt, $breakStartedAt,
+            $workerAccId, $workerNick, $notes !== '' ? $notes : null,
             $id, $userId,
         ]);
 
-        json_response([
-            'ok'          => true,
-            'message'     => "World {$worldName} berhasil diperbarui.",
-            'server_time' => time(),
-            'worlds'      => fetch_user_worlds($userId),
-        ]);
+        json_response(array_merge([
+            'ok'      => true,
+            'message' => "World {$worldName} berhasil diperbarui.",
+        ], fetch_user_state($userId)));
     }
 
-    // 1-klik: TANAM SEKARANG (Plant / Re-Plant)
+    // 1-klik: MULAI BREAK (habis panen -> masuk proses break + opsional assign worker)
+    if ($action === 'start_break') {
+        $id   = (int) ($data['id'] ?? 0);
+        $stmt = $pdo->prepare('SELECT * FROM farm_worlds WHERE id = ? AND user_id = ? LIMIT 1');
+        $stmt->execute([$id, $userId]);
+        $row  = $stmt->fetch();
+        if (! $row) {
+            json_response(['ok' => false, 'error' => 'World tidak ditemukan.'], 404);
+        }
+
+        [$workerAccId, $workerNick] = resolve_worker(
+            $pdo,
+            $userId,
+            $data['worker_account_id'] ?? $row['worker_account_id'],
+            (string) ($data['worker_nick'] ?? $row['worker_nick'] ?? '')
+        );
+
+        $incHarvest = ($row['status'] === 'growing') ? 1 : 0;
+        $upd = $pdo->prepare(
+            'UPDATE farm_worlds
+             SET status = ?, planted_at = NULL, harvest_at = NULL, break_started_at = NOW(),
+                 worker_account_id = ?, worker_nick = ?, total_harvests = total_harvests + ?
+             WHERE id = ? AND user_id = ?'
+        );
+        $upd->execute(['breaking', $workerAccId, $workerNick, $incHarvest, $id, $userId]);
+
+        $byTxt = $workerNick ? " oleh {$workerNick}" : '';
+        json_response(array_merge([
+            'ok'      => true,
+            'message' => "World {$row['world_name']} masuk PROSES BREAK{$byTxt}!",
+        ], fetch_user_state($userId)));
+    }
+
+    // 1-klik: TANAM SEKARANG (Plant / Re-Plant / Selesai Break -> Langsung Tanam)
     if ($action === 'plant') {
         $id   = (int) ($data['id'] ?? 0);
         $stmt = $pdo->prepare('SELECT * FROM farm_worlds WHERE id = ? AND user_id = ? LIMIT 1');
@@ -190,21 +373,23 @@ if ($method === 'POST') {
         $plantedAt = date('Y-m-d H:i:s', $now);
         $harvestAt = date('Y-m-d H:i:s', $now + ($dur * 60));
 
+        // Lepas worker saat selesai break & mulai tumbuh agar akun siap kerja di world lain
         $upd = $pdo->prepare(
-            'UPDATE farm_worlds SET status = ?, planted_at = ?, harvest_at = ? WHERE id = ? AND user_id = ?'
+            'UPDATE farm_worlds
+             SET status = ?, planted_at = ?, harvest_at = ?, break_started_at = NULL,
+                 worker_account_id = NULL, worker_nick = NULL
+             WHERE id = ? AND user_id = ?'
         );
         $upd->execute(['growing', $plantedAt, $harvestAt, $id, $userId]);
 
-        json_response([
-            'ok'          => true,
-            'message'     => "World {$row['world_name']} mulai ditanam! Timer panen aktif.",
-            'server_time' => time(),
-            'worlds'      => fetch_user_worlds($userId),
-        ]);
+        json_response(array_merge([
+            'ok'      => true,
+            'message' => "World {$row['world_name']} ditanam! Timer panen berjalan & akun kerja kembali Ready.",
+        ], fetch_user_state($userId)));
     }
 
-    // 1-klik: PANEN SELESAI (ubah status ke empty / Siap Plant & tambah counter panen)
-    if ($action === 'harvest') {
+    // 1-klik: SELESAI BREAK / KOSONGKAN (status -> empty / Siap Plant, lepas worker)
+    if ($action === 'harvest' || $action === 'finish_break') {
         $id   = (int) ($data['id'] ?? 0);
         $stmt = $pdo->prepare('SELECT * FROM farm_worlds WHERE id = ? AND user_id = ? LIMIT 1');
         $stmt->execute([$id, $userId]);
@@ -213,19 +398,19 @@ if ($method === 'POST') {
             json_response(['ok' => false, 'error' => 'World tidak ditemukan.'], 404);
         }
 
+        $incHarvest = ($row['status'] === 'growing') ? 1 : 0;
         $upd = $pdo->prepare(
             'UPDATE farm_worlds
-             SET status = ?, planted_at = NULL, harvest_at = NULL, total_harvests = total_harvests + 1
+             SET status = ?, planted_at = NULL, harvest_at = NULL, break_started_at = NULL,
+                 worker_account_id = NULL, worker_nick = NULL, total_harvests = total_harvests + ?
              WHERE id = ? AND user_id = ?'
         );
-        $upd->execute(['empty', $id, $userId]);
+        $upd->execute(['empty', $incHarvest, $id, $userId]);
 
-        json_response([
-            'ok'          => true,
-            'message'     => "Panen {$row['world_name']} dicatat! Status sekarang Siap Plant.",
-            'server_time' => time(),
-            'worlds'      => fetch_user_worlds($userId),
-        ]);
+        json_response(array_merge([
+            'ok'      => true,
+            'message' => "World {$row['world_name']} sekarang SIAP PLANT (kosong)!",
+        ], fetch_user_state($userId)));
     }
 
     // HAPUS WORLD
@@ -237,12 +422,10 @@ if ($method === 'POST') {
             json_response(['ok' => false, 'error' => 'World tidak ditemukan.'], 404);
         }
 
-        json_response([
-            'ok'          => true,
-            'message'     => 'World berhasil dihapus.',
-            'server_time' => time(),
-            'worlds'      => fetch_user_worlds($userId),
-        ]);
+        json_response(array_merge([
+            'ok'      => true,
+            'message' => 'World berhasil dihapus.',
+        ], fetch_user_state($userId)));
     }
 
     json_response(['ok' => false, 'error' => 'Aksi tidak dikenali.'], 400);

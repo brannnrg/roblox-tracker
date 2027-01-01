@@ -18,6 +18,23 @@ CREATE TABLE IF NOT EXISTS `users` (
   UNIQUE KEY `uq_users_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Data Akun Farm (GrowID / Nick) per akun login
+-- Akun baru harus grinding hingga level >= 10 agar statusnya Ready Farm dan bisa bekerja
+CREATE TABLE IF NOT EXISTS `farm_accounts` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `nick` VARCHAR(48) NOT NULL,
+  `level` SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  `notes` VARCHAR(255) NULL DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_farm_accounts_user` (`user_id`),
+  CONSTRAINT `fk_farm_accounts_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `farm_worlds` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` INT UNSIGNED NOT NULL,
@@ -26,9 +43,12 @@ CREATE TABLE IF NOT EXISTS `farm_worlds` (
   `preset_key` VARCHAR(40) NOT NULL DEFAULT 'custom',
   `duration_minutes` INT UNSIGNED NOT NULL DEFAULT 1440,
   `tree_count` INT UNSIGNED NOT NULL DEFAULT 0,
-  `status` ENUM('growing', 'empty') NOT NULL DEFAULT 'empty',
+  `status` ENUM('growing', 'breaking', 'empty') NOT NULL DEFAULT 'empty',
   `planted_at` DATETIME NULL DEFAULT NULL,
   `harvest_at` DATETIME NULL DEFAULT NULL,
+  `break_started_at` DATETIME NULL DEFAULT NULL,
+  `worker_account_id` INT UNSIGNED NULL DEFAULT NULL,
+  `worker_nick` VARCHAR(48) NULL DEFAULT NULL,
   `total_harvests` INT UNSIGNED NOT NULL DEFAULT 0,
   `notes` VARCHAR(255) NULL DEFAULT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -36,7 +56,11 @@ CREATE TABLE IF NOT EXISTS `farm_worlds` (
   PRIMARY KEY (`id`),
   KEY `idx_farm_worlds_user` (`user_id`),
   KEY `idx_farm_worlds_harvest` (`user_id`, `status`, `harvest_at`),
+  KEY `idx_farm_worlds_worker` (`worker_account_id`),
   CONSTRAINT `fk_farm_worlds_user`
     FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
-    ON DELETE CASCADE ON UPDATE CASCADE
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_farm_worlds_worker`
+    FOREIGN KEY (`worker_account_id`) REFERENCES `farm_accounts` (`id`)
+    ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    // ==================== 1. AUTH TAB SWITCHER (GUEST PAGE) ====================
+    // ==================== 1. AUTH TAB SWITCHER ====================
     var authTabs = document.querySelectorAll('[data-auth-tab]');
     authTabs.forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -19,16 +19,28 @@
     var CSRF = window.GROWBLOX_CONFIG.csrfToken;
     var PRESETS = window.GROWBLOX_CONFIG.presets || {};
     var worlds = [];
+    var accounts = [];
     var clockOffsetSec = 0;
+
+    var activeMainTab = 'worlds';
     var activeFilter = 'all';
     var searchTerm = '';
     var sortBy = 'soonest';
+
+    var accFilter = 'all';
+    var accSearch = '';
+
     var notifiedIds = {};
     var notifEnabled = localStorage.getItem('growblox_notif') === '1';
 
     var gridEl = document.getElementById('worldsGrid');
+    var accGridEl = document.getElementById('accountsGrid');
     var modalEl = document.getElementById('worldModal');
     var formEl = document.getElementById('worldForm');
+    var breakModalEl = document.getElementById('breakModal');
+    var breakFormEl = document.getElementById('breakForm');
+    var accModalEl = document.getElementById('accountModal');
+    var accFormEl = document.getElementById('accountForm');
     var toastStack = document.getElementById('toastStack');
 
     function nowServerSec() {
@@ -41,7 +53,7 @@
         el.className = 'toast' + (isErr ? ' is-err' : '');
         el.textContent = msg;
         toastStack.appendChild(el);
-        setTimeout(function () { el.remove(); }, 3400);
+        setTimeout(function () { el.remove(); }, 3500);
     }
 
     function escHtml(str) {
@@ -63,6 +75,15 @@
         return pad(h) + ':' + pad(m) + ':' + pad(s);
     }
 
+    function fmtElapsed(totalSec) {
+        var s = Math.max(0, totalSec);
+        var h = Math.floor(s / 3600);
+        var m = Math.floor((s % 3600) / 60);
+        var sec = s % 60;
+        var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+        return pad(h) + ':' + pad(m) + ':' + pad(sec);
+    }
+
     function fmtDateTime(ts) {
         if (!ts) return '—';
         var dt = new Date(ts * 1000);
@@ -72,6 +93,7 @@
     }
 
     function getLiveStatus(w, nowSec) {
+        if (w.status === 'breaking') return 'breaking';
         if (w.status === 'empty' || !w.harvest_ts) return 'empty';
         return w.harvest_ts <= nowSec ? 'ready' : 'growing';
     }
@@ -110,7 +132,26 @@
         });
     }
 
-    // ==================== 3. API CLIENT ====================
+    // ==================== 3. MAIN TAB SWITCHER (WORLDS vs DATA AKUN) ====================
+    var viewWorlds = document.getElementById('viewWorlds');
+    var viewAccounts = document.getElementById('viewAccounts');
+
+    function switchMainTab(tab) {
+        activeMainTab = tab;
+        document.querySelectorAll('[data-main-tab]').forEach(function (b) {
+            b.classList.toggle('active', b.getAttribute('data-main-tab') === tab);
+        });
+        if (viewWorlds) viewWorlds.hidden = tab !== 'worlds';
+        if (viewAccounts) viewAccounts.hidden = tab !== 'accounts';
+    }
+
+    document.querySelectorAll('[data-main-tab]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            switchMainTab(b.getAttribute('data-main-tab') || 'worlds');
+        });
+    });
+
+    // ==================== 4. API CLIENT ====================
     function apiCall(payload) {
         var opts = payload
             ? {
@@ -123,16 +164,15 @@
         return fetch('/api.php', opts)
             .then(function (res) { return res.json(); })
             .then(function (json) {
-                if (!json.ok) {
-                    throw new Error(json.error || 'Terjadi kesalahan server.');
-                }
+                if (!json.ok) throw new Error(json.error || 'Terjadi kesalahan server.');
                 if (json.server_time) {
                     clockOffsetSec = json.server_time - Math.floor(Date.now() / 1000);
                 }
-                if (Array.isArray(json.worlds)) {
-                    worlds = json.worlds;
-                    renderAll();
-                }
+                if (Array.isArray(json.worlds)) worlds = json.worlds;
+                if (Array.isArray(json.accounts)) accounts = json.accounts;
+                renderAll();
+                renderAccounts();
+                populateWorkerSelects();
                 if (json.message) showToast(json.message);
                 return json;
             })
@@ -141,18 +181,42 @@
             });
     }
 
-    // ==================== 4. RENDER CARDS & STATS ====================
+    function populateWorkerSelects() {
+        var readyAccs = accounts.filter(function (a) { return a.is_ready_farm; });
+        var grindingCount = accounts.length - readyAccs.length;
+
+        ['fWorkerSelect', 'bWorkerSelect'].forEach(function (selId) {
+            var sel = document.getElementById(selId);
+            if (!sel) return;
+            var prev = sel.value;
+            var html = '<option value="">-- Tanpa akun / Ketik manual --</option>';
+            readyAccs.forEach(function (a) {
+                var tag = a.state === 'working' ? ' [Kerja: ' + a.working_world + ']' : ' [Ready]';
+                html += '<option value="' + a.id + '">' + escHtml(a.nick) + ' (Lv.' + a.level + ')' + escHtml(tag) + '</option>';
+            });
+            if (grindingCount > 0) {
+                html += '<option value="" disabled>── ' + grindingCount + ' akun masih Grinding (&lt;Lv.10) ──</option>';
+            }
+            sel.innerHTML = html;
+            if (prev) sel.value = prev;
+        });
+    }
+
+    // ==================== 5. RENDER WORLDS ====================
     function renderAll() {
         var nowSec = nowServerSec();
-        var readyCount = 0, growingCount = 0, emptyCount = 0, totalTrees = 0;
-        var soonestSec = Infinity;
-        var soonestName = '';
+        var readyCount = 0, breakCount = 0, growingCount = 0, emptyCount = 0, totalTrees = 0;
+        var soonestSec = Infinity, soonestName = '';
+        var activeWorkers = [];
 
         worlds.forEach(function (w) {
             var st = getLiveStatus(w, nowSec);
             totalTrees += Number(w.tree_count || 0);
             if (st === 'ready') readyCount++;
-            else if (st === 'growing') {
+            else if (st === 'breaking') {
+                breakCount++;
+                if (w.worker_nick) activeWorkers.push(w.worker_nick);
+            } else if (st === 'growing') {
                 growingCount++;
                 var rem = w.harvest_ts - nowSec;
                 if (rem < soonestSec) { soonestSec = rem; soonestName = w.world_name; }
@@ -161,30 +225,21 @@
             }
         });
 
-        var elR = document.getElementById('statReady');
-        var elG = document.getElementById('statGrowing');
-        var elE = document.getElementById('statEmpty');
-        var elT = document.getElementById('statTotal');
-        var elTr = document.getElementById('statTrees');
-        var elNext = document.getElementById('statNextHarvest');
+        var setTxt = function (id, val) { var el = document.getElementById(id); if (el) el.textContent = val; };
+        setTxt('tabWorldCount', worlds.length);
+        setTxt('statReady', readyCount);
+        setTxt('statBreaking', breakCount);
+        setTxt('statGrowing', growingCount);
+        setTxt('statEmpty', emptyCount);
+        setTxt('statTrees', totalTrees.toLocaleString('id-ID') + ' pohon tercatat');
+        setTxt('statBreakingWorkers', activeWorkers.length > 0 ? 'Kerja: ' + activeWorkers.slice(0, 2).join(', ') : (breakCount > 0 ? 'Sedang proses break' : 'Belum ada yang break'));
+        setTxt('statNextHarvest', soonestSec < Infinity ? 'Terdekat: ' + soonestName + ' (' + fmtDurationShort(soonestSec) + ')' : 'Belum ada timer aktif');
 
-        if (elR) elR.textContent = readyCount;
-        if (elG) elG.textContent = growingCount;
-        if (elE) elE.textContent = emptyCount;
-        if (elT) elT.textContent = worlds.length;
-        if (elTr) elTr.textContent = totalTrees.toLocaleString('id-ID') + ' pohon tercatat';
-        if (elNext) {
-            elNext.textContent = soonestSec < Infinity
-                ? 'Terdekat: ' + soonestName + ' (' + fmtDurationShort(soonestSec) + ')'
-                : 'Belum ada timer aktif';
-        }
-
-        // Filter & Sort
         var list = worlds.filter(function (w) {
             var st = getLiveStatus(w, nowSec);
             if (activeFilter !== 'all' && st !== activeFilter) return false;
             if (searchTerm !== '') {
-                var hay = (w.world_name + ' ' + w.farmable + ' ' + w.notes).toLowerCase();
+                var hay = (w.world_name + ' ' + w.farmable + ' ' + w.worker_nick + ' ' + w.notes).toLowerCase();
                 if (hay.indexOf(searchTerm) === -1) return false;
             }
             return true;
@@ -193,8 +248,7 @@
         list.sort(function (a, b) {
             if (sortBy === 'name') return a.world_name.localeCompare(b.world_name);
             if (sortBy === 'newest') return b.id - a.id;
-            // soonest: ready first, then growing by harvest_ts asc, then empty
-            var rank = { ready: 0, growing: 1, empty: 2 };
+            var rank = { ready: 0, breaking: 1, growing: 2, empty: 3 };
             var sa = getLiveStatus(a, nowSec), sb = getLiveStatus(b, nowSec);
             if (rank[sa] !== rank[sb]) return rank[sa] - rank[sb];
             if (sa === 'growing') return (a.harvest_ts || 0) - (b.harvest_ts || 0);
@@ -207,7 +261,7 @@
             gridEl.innerHTML = '<div class="empty-box">'
                 + '<h3>' + (worlds.length === 0 ? 'Belum ada world farming' : 'Tidak ada world di filter ini') + '</h3>'
                 + '<p>' + (worlds.length === 0
-                    ? 'Klik tombol "+ Tambah World" untuk mulai mencatat jadwal plant & panen Growtopia kamu.'
+                    ? 'Klik tombol "+ Tambah World" untuk mulai mencatat jadwal plant, break, & panen Growtopia kamu.'
                     : 'Coba ganti filter status atau kata kunci pencarian.') + '</p>'
                 + (worlds.length === 0 ? '<button type="button" class="btn btn-primary" id="btnEmptyAdd">+ Tambah World Pertama</button>' : '')
                 + '</div>';
@@ -221,27 +275,44 @@
             var preset = PRESETS[w.preset_key] || { color: '#22C55E' };
             var remSec = w.harvest_ts ? Math.max(0, w.harvest_ts - nowSec) : 0;
             var totalSec = Math.max(60, Number(w.duration_minutes || 1) * 60);
-            var pct = st === 'ready' ? 100 : (st === 'empty' ? 0 : Math.min(99, Math.max(2, Math.round(((totalSec - remSec) / totalSec) * 100))));
+            var pct = st === 'ready' ? 100 : (st === 'breaking' ? 100 : (st === 'empty' ? 0 : Math.min(99, Math.max(2, Math.round(((totalSec - remSec) / totalSec) * 100)))));
 
             var badgeHtml = st === 'ready'
                 ? '<span class="status-badge status-ready"><span class="pulse-dot"></span>READY PANEN</span>'
-                : (st === 'growing'
-                    ? '<span class="status-badge status-growing">TUMBUH &middot; ' + pct + '%</span>'
-                    : '<span class="status-badge status-empty">SIAP PLANT</span>');
+                : (st === 'breaking'
+                    ? '<span class="status-badge status-breaking">PROSES BREAK</span>'
+                    : (st === 'growing'
+                        ? '<span class="status-badge status-growing">TUMBUH &middot; ' + pct + '%</span>'
+                        : '<span class="status-badge status-empty">SIAP PLANT</span>'));
 
+            var timerLabel = st === 'breaking' ? 'DURASI PROSES BREAK' : (st === 'empty' ? 'STATUS WORLD' : 'HITUNG MUNDUR PANEN');
             var timerText = st === 'ready'
                 ? 'READY PANEN!'
-                : (st === 'growing' ? fmtDurationShort(remSec) : 'World Kosong — Siap Ditanam');
+                : (st === 'breaking'
+                    ? 'BREAKING &middot; ' + fmtElapsed(w.break_started_ts ? nowSec - w.break_started_ts : 0)
+                    : (st === 'growing' ? fmtDurationShort(remSec) : 'World Kosong — Siap Ditanam'));
 
-            var primaryBtn = st === 'empty'
-                ? '<button type="button" class="btn btn-primary btn-sm btn-grow" data-act="plant" data-id="' + w.id + '">Tanam Sekarang</button>'
-                : (st === 'ready'
-                    ? '<button type="button" class="btn btn-lime btn-sm btn-grow" data-act="harvest" data-id="' + w.id + '">Panen Selesai</button>'
-                    : '<button type="button" class="btn btn-outline btn-sm btn-grow" data-act="harvest" data-id="' + w.id + '">Tandai Panen</button>');
-
-            var replantBtn = st !== 'empty'
-                ? '<button type="button" class="btn btn-ghost btn-sm" data-act="plant" data-id="' + w.id + '" title="Reset timer tanam sekarang">Re-Plant</button>'
+            var workerBanner = w.worker_nick
+                ? '<div class="worker-banner">'
+                    + '<div class="worker-banner-left"><span class="worker-dot"></span><span>Lagi Kerja:</span> <span class="worker-nick">' + escHtml(w.worker_nick) + '</span></div>'
+                    + (w.worker_level ? '<span class="worker-lvl">Lv.' + w.worker_level + '</span>' : '')
+                  + '</div>'
                 : '';
+
+            var actionHtml = '';
+            if (st === 'empty') {
+                actionHtml = '<button type="button" class="btn btn-primary btn-sm btn-grow" data-act="plant" data-id="' + w.id + '">Tanam Sekarang</button>'
+                    + '<button type="button" class="btn btn-ghost btn-sm" data-act="open_break" data-id="' + w.id + '">Break</button>';
+            } else if (st === 'ready') {
+                actionHtml = '<button type="button" class="btn btn-violet btn-sm btn-grow" data-act="open_break" data-id="' + w.id + '">Mulai Break</button>'
+                    + '<button type="button" class="btn btn-lime btn-sm" data-act="harvest" data-id="' + w.id + '" title="Langsung tandai kosong">Kosong</button>';
+            } else if (st === 'breaking') {
+                actionHtml = '<button type="button" class="btn btn-primary btn-sm btn-grow" data-act="plant" data-id="' + w.id + '">Selesai &rarr; Tanam</button>'
+                    + '<button type="button" class="btn btn-outline btn-sm" data-act="harvest" data-id="' + w.id + '">Kosong</button>';
+            } else {
+                actionHtml = '<button type="button" class="btn btn-outline btn-sm btn-grow" data-act="open_break" data-id="' + w.id + '">Mulai Break</button>'
+                    + '<button type="button" class="btn btn-ghost btn-sm" data-act="plant" data-id="' + w.id + '" title="Reset timer tanam sekarang">Re-Plant</button>';
+            }
 
             return '<article class="world-card is-' + st + '" data-world-id="' + w.id + '">'
                 + '<div class="wc-head">'
@@ -253,19 +324,19 @@
                 + '  </div>'
                 +    badgeHtml
                 + '</div>'
+                + workerBanner
                 + '<div class="wc-timer-box">'
-                + '  <div class="wc-timer-label"><span>' + (st === 'empty' ? 'STATUS WORLD' : 'HITUNG MUNDUR PANEN') + '</span><span>Panen #' + (w.total_harvests || 0) + '</span></div>'
+                + '  <div class="wc-timer-label"><span>' + timerLabel + '</span><span>Panen #' + (w.total_harvests || 0) + '</span></div>'
                 + '  <div class="wc-countdown" data-cd-id="' + w.id + '">' + timerText + '</div>'
                 + '  <div class="progress-track"><div class="progress-fill" data-bar-id="' + w.id + '" style="width:' + pct + '%"></div></div>'
                 + '</div>'
                 + '<div class="wc-meta">'
-                + '  <div class="wc-meta-cell"><span>Waktu Plant</span><strong>' + fmtDateTime(w.planted_ts) + '</strong></div>'
+                + '  <div class="wc-meta-cell"><span>' + (st === 'breaking' ? 'Mulai Break' : 'Waktu Plant') + '</span><strong>' + fmtDateTime(st === 'breaking' ? w.break_started_ts : w.planted_ts) + '</strong></div>'
                 + '  <div class="wc-meta-cell"><span>Estimasi Panen</span><strong>' + fmtDateTime(w.harvest_ts) + '</strong></div>'
                 + '</div>'
                 + (w.notes ? '<div class="wc-notes">' + escHtml(w.notes) + '</div>' : '')
                 + '<div class="wc-actions">'
-                +    primaryBtn
-                +    replantBtn
+                +    actionHtml
                 + '  <button type="button" class="btn btn-ghost btn-sm" data-act="edit" data-id="' + w.id + '">Edit</button>'
                 + '  <button type="button" class="btn btn-danger-ghost btn-sm" data-act="delete" data-id="' + w.id + '">&times;</button>'
                 + '</div>'
@@ -273,7 +344,78 @@
         }).join('');
     }
 
-    // ==================== 5. LIVE 1-SECOND TICKER ====================
+    // ==================== 6. RENDER DATA AKUN FARM (LV.10+ RULE) ====================
+    function renderAccounts() {
+        var readyCnt = 0, workCnt = 0, grindCnt = 0;
+        accounts.forEach(function (a) {
+            if (a.state === 'ready') readyCnt++;
+            else if (a.state === 'working') workCnt++;
+            else grindCnt++;
+        });
+
+        var setTxt = function (id, val) { var el = document.getElementById(id); if (el) el.textContent = val; };
+        setTxt('accStatReady', readyCnt);
+        setTxt('accStatWorking', workCnt);
+        setTxt('accStatGrinding', grindCnt);
+        setTxt('tabAccReadyCount', (readyCnt + workCnt) + ' Ready');
+
+        var list = accounts.filter(function (a) {
+            if (accFilter !== 'all' && a.state !== accFilter) return false;
+            if (accSearch !== '') {
+                var hay = (a.nick + ' ' + a.notes + ' ' + (a.working_world || '')).toLowerCase();
+                if (hay.indexOf(accSearch) === -1) return false;
+            }
+            return true;
+        });
+
+        if (!accGridEl) return;
+
+        if (list.length === 0) {
+            accGridEl.innerHTML = '<div class="empty-box">'
+                + '<h3>' + (accounts.length === 0 ? 'Belum ada data akun farm' : 'Tidak ada akun di filter ini') + '</h3>'
+                + '<p>' + (accounts.length === 0
+                    ? 'Tambahkan akun GrowID kamu di sini. Akun di bawah Lv.10 otomatis ditandai Grinding, dan Lv.10+ otomatis Ready Farm!'
+                    : 'Coba ganti filter atau pencarian nick.') + '</p>'
+                + (accounts.length === 0 ? '<button type="button" class="btn btn-primary" id="btnEmptyAcc">+ Tambah Akun Pertama</button>' : '')
+                + '</div>';
+            var ea = document.getElementById('btnEmptyAcc');
+            if (ea) ea.addEventListener('click', function () { openAccountModal(null); });
+            return;
+        }
+
+        accGridEl.innerHTML = list.map(function (a) {
+            var badge = a.state === 'ready'
+                ? '<span class="status-badge status-ready">READY FARM</span>'
+                : (a.state === 'working'
+                    ? '<span class="status-badge status-breaking">LAGI KERJA</span>'
+                    : '<span class="status-badge status-empty">GRINDING</span>');
+
+            var pct = Math.min(100, Math.round((a.level / 10) * 100));
+            var lvlLabel = a.is_ready_farm
+                ? 'Level ' + a.level + ' (Siap Kerja!)'
+                : 'Level ' + a.level + ' / 10 (' + (10 - a.level) + ' lvl lagi)';
+
+            return '<article class="acc-card is-' + a.state + '">'
+                + '<div class="acc-head">'
+                + '  <h3 class="acc-nick">' + escHtml(a.nick) + '</h3>'
+                +    badge
+                + '</div>'
+                + '<div>'
+                + '  <div class="acc-lvl-row"><span>' + lvlLabel + '</span><strong>Lv.' + a.level + '</strong></div>'
+                + '  <div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;' + (a.is_ready_farm ? 'background:linear-gradient(90deg,#22C55E,#A3E635)' : 'background:linear-gradient(90deg,#F59E0B,#FBBF24)') + '"></div></div>'
+                + '</div>'
+                + (a.working_world ? '<div class="acc-job">Sedang kerja di world: <strong>' + escHtml(a.working_world) + '</strong></div>' : '')
+                + (a.notes ? '<div class="wc-notes">' + escHtml(a.notes) + '</div>' : '')
+                + '<div class="wc-actions">'
+                + '  <button type="button" class="btn ' + (a.is_ready_farm ? 'btn-outline' : 'btn-primary') + ' btn-sm btn-grow" data-acc-act="lvlup" data-id="' + a.id + '">+1 Level</button>'
+                + '  <button type="button" class="btn btn-ghost btn-sm" data-acc-act="edit" data-id="' + a.id + '">Edit</button>'
+                + '  <button type="button" class="btn btn-danger-ghost btn-sm" data-acc-act="delete" data-id="' + a.id + '">&times;</button>'
+                + '</div>'
+                + '</article>';
+        }).join('');
+    }
+
+    // ==================== 7. LIVE 1-SECOND TICKER ====================
     function tickClockAndTimers() {
         var nowSec = nowServerSec();
         var clockEl = document.getElementById('liveClock');
@@ -285,7 +427,13 @@
 
         var needsFullRerender = false;
         worlds.forEach(function (w) {
+            var cdEl = document.querySelector('[data-cd-id="' + w.id + '"]');
+            if (w.status === 'breaking' && w.break_started_ts) {
+                if (cdEl) cdEl.textContent = 'BREAKING · ' + fmtElapsed(nowSec - w.break_started_ts);
+                return;
+            }
             if (w.status !== 'growing' || !w.harvest_ts) return;
+
             var rem = w.harvest_ts - nowSec;
             if (rem <= 0) {
                 if (!notifiedIds[w.id]) {
@@ -294,13 +442,12 @@
                     showToast('READY PANEN! World ' + w.world_name + ' sudah siap dipanen!');
                     if (notifEnabled && ('Notification' in window) && Notification.permission === 'granted') {
                         new Notification('GROWBLOX — READY PANEN!', {
-                            body: 'World ' + w.world_name + ' (' + w.farmable + ') sudah siap dipanen sekarang!'
+                            body: 'World ' + w.world_name + ' (' + w.farmable + ') sudah siap dipanen!'
                         });
                     }
                 }
                 return;
             }
-            var cdEl = document.querySelector('[data-cd-id="' + w.id + '"]');
             if (cdEl) cdEl.textContent = fmtDurationShort(rem);
             var barEl = document.querySelector('[data-bar-id="' + w.id + '"]');
             if (barEl) {
@@ -314,7 +461,7 @@
     }
     setInterval(tickClockAndTimers, 1000);
 
-    // ==================== 6. INTERACTIONS (FILTERS, ACTIONS, MODAL) ====================
+    // ==================== 8. FILTERS & CARD ACTIONS ====================
     document.querySelectorAll('#filterPills .pill').forEach(function (p) {
         p.addEventListener('click', function () {
             activeFilter = p.getAttribute('data-filter') || 'all';
@@ -333,21 +480,32 @@
         });
     });
 
-    var searchEl = document.getElementById('searchInput');
-    if (searchEl) {
-        searchEl.addEventListener('input', function () {
-            searchTerm = searchEl.value.trim().toLowerCase();
-            renderAll();
+    document.querySelectorAll('#accFilterPills .pill').forEach(function (p) {
+        p.addEventListener('click', function () {
+            accFilter = p.getAttribute('data-acc-filter') || 'all';
+            document.querySelectorAll('#accFilterPills .pill').forEach(function (x) { x.classList.toggle('active', x === p); });
+            renderAccounts();
         });
-    }
+    });
+
+    document.querySelectorAll('.kpi-card[data-acc-quick]').forEach(function (card) {
+        card.addEventListener('click', function () {
+            accFilter = card.getAttribute('data-acc-quick') || 'all';
+            document.querySelectorAll('#accFilterPills .pill').forEach(function (x) {
+                x.classList.toggle('active', x.getAttribute('data-acc-filter') === accFilter);
+            });
+            renderAccounts();
+        });
+    });
+
+    var searchEl = document.getElementById('searchInput');
+    if (searchEl) searchEl.addEventListener('input', function () { searchTerm = searchEl.value.trim().toLowerCase(); renderAll(); });
 
     var sortEl = document.getElementById('sortSelect');
-    if (sortEl) {
-        sortEl.addEventListener('change', function () {
-            sortBy = sortEl.value;
-            renderAll();
-        });
-    }
+    if (sortEl) sortEl.addEventListener('change', function () { sortBy = sortEl.value; renderAll(); });
+
+    var accSearchEl = document.getElementById('accSearchInput');
+    if (accSearchEl) accSearchEl.addEventListener('input', function () { accSearch = accSearchEl.value.trim().toLowerCase(); renderAccounts(); });
 
     if (gridEl) {
         gridEl.addEventListener('click', function (e) {
@@ -362,6 +520,8 @@
                 apiCall({ action: 'plant', id: id });
             } else if (act === 'harvest') {
                 apiCall({ action: 'harvest', id: id });
+            } else if (act === 'open_break') {
+                openBreakModal(w);
             } else if (act === 'edit') {
                 openModal(w);
             } else if (act === 'delete') {
@@ -372,7 +532,28 @@
         });
     }
 
-    // Modal helpers
+    if (accGridEl) {
+        accGridEl.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-acc-act]');
+            if (!btn) return;
+            var act = btn.getAttribute('data-acc-act');
+            var id = Number(btn.getAttribute('data-id'));
+            var a = accounts.find(function (item) { return item.id === id; });
+            if (!a) return;
+
+            if (act === 'lvlup') {
+                apiCall({ action: 'acc_level_up', id: id });
+            } else if (act === 'edit') {
+                openAccountModal(a);
+            } else if (act === 'delete') {
+                if (confirm('Hapus akun ' + a.nick + ' (Lv.' + a.level + ')?')) {
+                    apiCall({ action: 'acc_delete', id: id });
+                }
+            }
+        });
+    }
+
+    // ==================== 9. MODALS ====================
     var fPreset = document.getElementById('fPreset');
     var fFarmable = document.getElementById('fFarmable');
     var fDurDays = document.getElementById('fDurDays');
@@ -383,12 +564,9 @@
     var optKeep = document.getElementById('optKeep');
 
     function setDurationInputs(totalMinutes) {
-        var d = Math.floor(totalMinutes / 1440);
-        var h = Math.floor((totalMinutes % 1440) / 60);
-        var m = totalMinutes % 60;
-        fDurDays.value = d;
-        fDurHours.value = h;
-        fDurMins.value = m;
+        fDurDays.value = Math.floor(totalMinutes / 1440);
+        fDurHours.value = Math.floor((totalMinutes % 1440) / 60);
+        fDurMins.value = totalMinutes % 60;
     }
 
     if (fPreset) {
@@ -410,11 +588,14 @@
 
     function openModal(world) {
         if (!modalEl) return;
+        populateWorkerSelects();
         document.getElementById('modalTitle').textContent = world ? 'Edit World — ' + world.world_name : 'Tambah World Farming';
         document.getElementById('fId').value = world ? world.id : '';
         document.getElementById('fWorldName').value = world ? world.world_name : '';
         document.getElementById('fTreeCount').value = world ? world.tree_count : 2600;
         document.getElementById('fNotes').value = world ? (world.notes || '') : '';
+        document.getElementById('fWorkerSelect').value = world && world.worker_account_id ? String(world.worker_account_id) : '';
+        document.getElementById('fWorkerNick').value = world && !world.worker_account_id ? (world.worker_nick || '') : '';
 
         if (world) {
             fPreset.value = PRESETS[world.preset_key] ? world.preset_key : 'custom';
@@ -434,21 +615,63 @@
         setTimeout(function () { document.getElementById('fWorldName').focus(); }, 40);
     }
 
-    function closeModal() {
-        if (modalEl) modalEl.hidden = true;
+    function openBreakModal(world) {
+        if (!breakModalEl) return;
+        populateWorkerSelects();
+        document.getElementById('bWorldId').value = world.id;
+        document.getElementById('breakModalTitle').textContent = 'Mulai Break — ' + world.world_name;
+        document.getElementById('bWorkerSelect').value = world.worker_account_id ? String(world.worker_account_id) : '';
+        document.getElementById('bWorkerNick').value = !world.worker_account_id ? (world.worker_nick || '') : '';
+        breakModalEl.hidden = false;
     }
 
-    var btnAdd = document.getElementById('btnAddWorld');
-    if (btnAdd) btnAdd.addEventListener('click', function () { openModal(null); });
-    var btnClose = document.getElementById('modalClose');
-    if (btnClose) btnClose.addEventListener('click', closeModal);
-    var btnCancel = document.getElementById('modalCancel');
-    if (btnCancel) btnCancel.addEventListener('click', closeModal);
-    if (modalEl) {
-        modalEl.addEventListener('click', function (e) {
-            if (e.target === modalEl) closeModal();
-        });
+    var aLevelInput = document.getElementById('aLevel');
+    var aLevelHint = document.getElementById('aLevelHint');
+    function syncLevelHint() {
+        if (!aLevelInput || !aLevelHint) return;
+        var lvl = Number(aLevelInput.value || 1);
+        if (lvl >= 10) {
+            aLevelHint.classList.add('is-ready');
+            aLevelHint.innerHTML = 'Level ' + lvl + ' (&ge;10) &rarr; Status otomatis <strong>READY FARM</strong> dan bisa langsung dijadikan akun kerja!';
+        } else {
+            aLevelHint.classList.remove('is-ready');
+            aLevelHint.innerHTML = 'Level ' + lvl + ' (&lt;10) &rarr; Status otomatis <strong>GRINDING</strong> (harus naik ke Lv.10 dulu sebelum bisa kerja).';
+        }
     }
+    if (aLevelInput) aLevelInput.addEventListener('input', syncLevelHint);
+
+    function openAccountModal(acc) {
+        if (!accModalEl) return;
+        document.getElementById('accModalTitle').textContent = acc ? 'Edit Akun — ' + acc.nick : 'Tambah Akun Farm';
+        document.getElementById('aId').value = acc ? acc.id : '';
+        document.getElementById('aNick').value = acc ? acc.nick : '';
+        document.getElementById('aLevel').value = acc ? acc.level : 1;
+        document.getElementById('aNotes').value = acc ? (acc.notes || '') : '';
+        syncLevelHint();
+        accModalEl.hidden = false;
+        setTimeout(function () { document.getElementById('aNick').focus(); }, 40);
+    }
+
+    function closeAllModals() {
+        if (modalEl) modalEl.hidden = true;
+        if (breakModalEl) breakModalEl.hidden = true;
+        if (accModalEl) accModalEl.hidden = true;
+    }
+
+    var bindClick = function (id, fn) { var el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
+    bindClick('btnAddWorld', function () { openModal(null); });
+    bindClick('btnAddAccount', function () { openAccountModal(null); });
+    bindClick('btnAddAccount2', function () { openAccountModal(null); });
+    bindClick('modalClose', closeAllModals);
+    bindClick('modalCancel', closeAllModals);
+    bindClick('breakClose', closeAllModals);
+    bindClick('breakCancel', closeAllModals);
+    bindClick('accClose', closeAllModals);
+    bindClick('accCancel', closeAllModals);
+
+    [modalEl, breakModalEl, accModalEl].forEach(function (m) {
+        if (m) m.addEventListener('click', function (e) { if (e.target === m) closeAllModals(); });
+    });
 
     if (formEl) {
         formEl.addEventListener('submit', function (e) {
@@ -459,7 +682,7 @@
                 + (Number(document.getElementById('fRemHours').value || 0) * 60)
                 + Number(document.getElementById('fRemMins').value || 0);
 
-            var payload = {
+            apiCall({
                 action: idVal ? 'update' : 'create',
                 id: idVal ? Number(idVal) : undefined,
                 world_name: document.getElementById('fWorldName').value.trim(),
@@ -469,16 +692,40 @@
                 duration_minutes: Math.max(1, durMin),
                 plant_mode: fPlantMode.value,
                 remaining_minutes: remMin,
+                worker_account_id: document.getElementById('fWorkerSelect').value || null,
+                worker_nick: document.getElementById('fWorkerNick').value.trim(),
                 notes: document.getElementById('fNotes').value.trim()
-            };
-
-            apiCall(payload).then(function (res) {
-                if (res && res.ok) closeModal();
-            });
+            }).then(function (res) { if (res && res.ok) closeAllModals(); });
         });
     }
 
-    // Initial Load
+    if (breakFormEl) {
+        breakFormEl.addEventListener('submit', function (e) {
+            e.preventDefault();
+            apiCall({
+                action: 'start_break',
+                id: Number(document.getElementById('bWorldId').value),
+                worker_account_id: document.getElementById('bWorkerSelect').value || null,
+                worker_nick: document.getElementById('bWorkerNick').value.trim()
+            }).then(function (res) { if (res && res.ok) closeAllModals(); });
+        });
+    }
+
+    if (accFormEl) {
+        accFormEl.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var idVal = document.getElementById('aId').value;
+            apiCall({
+                action: idVal ? 'acc_update' : 'acc_create',
+                id: idVal ? Number(idVal) : undefined,
+                nick: document.getElementById('aNick').value.trim(),
+                level: Number(document.getElementById('aLevel').value || 1),
+                notes: document.getElementById('aNotes').value.trim()
+            }).then(function (res) { if (res && res.ok) closeAllModals(); });
+        });
+    }
+
+    // Initial load
     apiCall(null);
     tickClockAndTimers();
 })();
