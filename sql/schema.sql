@@ -12,11 +12,25 @@ CREATE TABLE IF NOT EXISTS `users` (
   `username` VARCHAR(40) NOT NULL,
   `email` VARCHAR(150) NOT NULL,
   `password` VARCHAR(255) NOT NULL,
+  `role` ENUM('admin', 'user') NOT NULL DEFAULT 'user',
   `discord_webhook` VARCHAR(255) NULL DEFAULT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_users_username` (`username`),
   UNIQUE KEY `uq_users_email` (`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Preset Durasi Default Bibit (dapat diubah langsung oleh Admin di web)
+CREATE TABLE IF NOT EXISTS `seed_presets` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `preset_key` VARCHAR(40) NOT NULL,
+  `label` VARCHAR(80) NOT NULL,
+  `duration_seconds` INT UNSIGNED NOT NULL DEFAULT 86400,
+  `color` VARCHAR(16) NOT NULL DEFAULT '#22C55E',
+  `sort_order` INT UNSIGNED NOT NULL DEFAULT 10,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_seed_presets_key` (`preset_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Data Akun Farm (GrowID / Nick) per akun login

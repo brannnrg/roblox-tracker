@@ -53,31 +53,10 @@ function format_world_row(array $r): array
     ];
 }
 
-function ensure_duration_seconds_schema(PDO $pdo): void
-{
-    static $checked = false;
-    if ($checked) {
-        return;
-    }
-    $checked = true;
-    try {
-        $col = $pdo->query("SHOW COLUMNS FROM farm_worlds LIKE 'duration_seconds'")->fetch();
-        if (! $col) {
-            $pdo->exec('ALTER TABLE farm_worlds ADD COLUMN duration_seconds INT UNSIGNED NOT NULL DEFAULT 86400 AFTER duration_minutes');
-            $pdo->exec("UPDATE farm_worlds SET duration_seconds = duration_minutes * 60");
-        }
-        // Sinkronkan preset baru untuk Pepper (1j 3m 45d = 3825s) & Fish Tank (20j 55m 50d = 75350s)
-        $pdo->exec("UPDATE farm_worlds SET duration_minutes = 64, duration_seconds = 3825 WHERE preset_key = 'pepper' AND duration_seconds <> 3825");
-        $pdo->exec("UPDATE farm_worlds SET duration_minutes = 1256, duration_seconds = 75350 WHERE preset_key = 'ftank' AND duration_seconds <> 75350");
-    } catch (Throwable $e) {
-        // Abaikan jika gagal; fallback ke duration_minutes tetap aman
-    }
-}
-
 function fetch_user_state(int $userId): array
 {
     $pdo = db();
-    ensure_duration_seconds_schema($pdo);
+    ensure_growblox_schema($pdo);
 
     $wStmt = $pdo->prepare(
         'SELECT w.*, a.nick AS joined_worker_nick, a.level AS joined_worker_level
@@ -128,6 +107,7 @@ function fetch_user_state(int $userId): array
     return [
         'server_time'     => time(),
         'discord_webhook' => (string) ($uRow['discord_webhook'] ?? ''),
+        'presets'         => farm_presets(),
         'worlds'          => $worlds,
         'accounts'        => $accounts,
     ];
@@ -174,6 +154,63 @@ if ($method === 'POST') {
     $action  = (string) ($data['action'] ?? '');
     $presets = farm_presets();
     $pdo     = db();
+
+    // ==================== ADMIN ONLY: KELOLA PRESET WAKTU DEFAULT SEED ====================
+    if ($action === 'preset_save' || $action === 'preset_delete') {
+        if (($user['role'] ?? 'user') !== 'admin') {
+            json_response(['ok' => false, 'error' => 'Khusus akun Admin yang dapat mengubah waktu default seed.'], 403);
+        }
+
+        if ($action === 'preset_delete') {
+            $key = trim((string) ($data['preset_key'] ?? ''));
+            if ($key === '' || $key === 'custom') {
+                json_response(['ok' => false, 'error' => 'Preset ini tidak dapat dihapus.'], 422);
+            }
+            $del = $pdo->prepare('DELETE FROM seed_presets WHERE preset_key = ?');
+            $del->execute([$key]);
+            json_response(array_merge(['ok' => true, 'message' => "Preset seed '{$key}' dihapus."], fetch_user_state($userId)));
+        }
+
+        $key   = strtolower(trim((string) ($data['preset_key'] ?? '')));
+        $key   = preg_replace('/[^a-z0-9_]/', '_', $key) ?? '';
+        $label = trim((string) ($data['label'] ?? ''));
+        $sec   = max(1, min(31536000, (int) ($data['duration_seconds'] ?? 0)));
+        $color = trim((string) ($data['color'] ?? '#22C55E'));
+        if (! preg_match('/^#[0-9A-Fa-f]{6}$/', $color)) {
+            $color = '#22C55E';
+        }
+        $syncExisting = ! empty($data['sync_worlds']);
+
+        if ($key === '' || $key === 'custom' || mb_strlen($key) > 40) {
+            json_response(['ok' => false, 'error' => 'Kode preset wajib diisi (huruf kecil/angka/_).'], 422);
+        }
+        if (mb_strlen($label) < 2 || mb_strlen($label) > 80) {
+            json_response(['ok' => false, 'error' => 'Nama bibit wajib 2–80 karakter.'], 422);
+        }
+
+        $chk = $pdo->prepare('SELECT id FROM seed_presets WHERE preset_key = ? LIMIT 1');
+        $chk->execute([$key]);
+        if ($chk->fetch()) {
+            $pdo->prepare('UPDATE seed_presets SET label = ?, duration_seconds = ?, color = ? WHERE preset_key = ?')
+                ->execute([$label, $sec, $color, $key]);
+        } else {
+            $maxSort = (int) $pdo->query('SELECT COALESCE(MAX(sort_order), 10) FROM seed_presets')->fetchColumn();
+            $pdo->prepare('INSERT INTO seed_presets (preset_key, label, duration_seconds, color, sort_order) VALUES (?, ?, ?, ?, ?)')
+                ->execute([$key, $label, $sec, $color, $maxSort + 1]);
+        }
+
+        if ($syncExisting) {
+            $mins = max(1, (int) round($sec / 60));
+            $pdo->prepare('UPDATE farm_worlds SET farmable = ?, duration_minutes = ?, duration_seconds = ? WHERE preset_key = ?')
+                ->execute([$label, $mins, $sec, $key]);
+        }
+
+        $tag = format_duration_tag($sec);
+        json_response(array_merge([
+            'ok'      => true,
+            'message' => "Default seed {$label} diperbarui menjadi {$tag}" . ($syncExisting ? ' & disinkronkan ke semua world!' : '!'),
+        ], fetch_user_state($userId)));
+    }
 
     // ==================== DISCORD WEBHOOK PER AKUN ====================
     if ($action === 'save_discord') {
@@ -329,7 +366,7 @@ if ($method === 'POST') {
             json_response(['ok' => false, 'error' => 'Nama bibit / farmable wajib diisi.'], 422);
         }
 
-        ensure_duration_seconds_schema($pdo);
+        ensure_growblox_schema($pdo);
 
         [$workerAccId, $workerNick] = resolve_worker(
             $pdo,
@@ -452,7 +489,7 @@ if ($method === 'POST') {
 
     // 1-klik: TANAM SEKARANG (Plant / Re-Plant / Selesai Break -> Langsung Tanam)
     if ($action === 'plant') {
-        ensure_duration_seconds_schema($pdo);
+        ensure_growblox_schema($pdo);
         $id   = (int) ($data['id'] ?? 0);
         $stmt = $pdo->prepare('SELECT * FROM farm_worlds WHERE id = ? AND user_id = ? LIMIT 1');
         $stmt->execute([$id, $userId]);

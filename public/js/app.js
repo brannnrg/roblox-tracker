@@ -17,6 +17,7 @@
     if (!window.GROWBLOX_CONFIG) return;
 
     var CSRF = window.GROWBLOX_CONFIG.csrfToken;
+    var IS_ADMIN = !!window.GROWBLOX_CONFIG.isAdmin;
     var PRESETS = window.GROWBLOX_CONFIG.presets || {};
     var worlds = [];
     var accounts = [];
@@ -208,9 +209,10 @@
         });
     }
 
-    // ==================== 3. MAIN TAB SWITCHER (WORLDS vs DATA AKUN) ====================
+    // ==================== 3. MAIN TAB SWITCHER (WORLDS vs DATA AKUN vs ADMIN PRESETS) ====================
     var viewWorlds = document.getElementById('viewWorlds');
     var viewAccounts = document.getElementById('viewAccounts');
+    var viewPresets = document.getElementById('viewPresets');
 
     function switchMainTab(tab) {
         activeMainTab = tab;
@@ -219,6 +221,7 @@
         });
         if (viewWorlds) viewWorlds.hidden = tab !== 'worlds';
         if (viewAccounts) viewAccounts.hidden = tab !== 'accounts';
+        if (viewPresets) viewPresets.hidden = tab !== 'presets';
     }
 
     document.querySelectorAll('[data-main-tab]').forEach(function (b) {
@@ -246,6 +249,11 @@
                 }
                 if (Array.isArray(json.worlds)) worlds = json.worlds;
                 if (Array.isArray(json.accounts)) accounts = json.accounts;
+                if (json.presets && typeof json.presets === 'object') {
+                    PRESETS = json.presets;
+                    rebuildPresetSelect();
+                    if (IS_ADMIN) renderAdminPresets();
+                }
                 if (typeof json.discord_webhook === 'string') {
                     savedDiscordWebhook = json.discord_webhook;
                     if (discordDot) discordDot.classList.toggle('is-on', savedDiscordWebhook !== '');
@@ -849,6 +857,107 @@
                 level: Number(document.getElementById('aLevel').value || 1),
                 notes: document.getElementById('aNotes').value.trim()
             }).then(function (res) { if (res && res.ok) closeAllModals(); });
+        });
+    }
+
+    function rebuildPresetSelect() {
+        var sel = document.getElementById('fPreset');
+        if (!sel) return;
+        var prev = sel.value;
+        var html = '';
+        Object.keys(PRESETS).forEach(function (k) {
+            var pr = PRESETS[k];
+            html += '<option value="' + escHtml(k) + '" data-minutes="' + (pr.minutes || 0) + '" data-label="' + escHtml(pr.label) + '">'
+                + escHtml(pr.label) + ' (' + escHtml(pr.tag || '') + ')</option>';
+        });
+        sel.innerHTML = html;
+        if (prev && PRESETS[prev]) sel.value = prev;
+    }
+
+    function renderAdminPresets() {
+        var container = document.getElementById('presetAdminList');
+        if (!container) return;
+        var keys = Object.keys(PRESETS).filter(function (k) { return k !== 'custom'; });
+        container.innerHTML = keys.map(function (k) {
+            var pr = PRESETS[k];
+            var s = Math.max(1, Number(pr.seconds || (pr.minutes * 60) || 60));
+            var d = Math.floor(s / 86400);
+            var h = Math.floor((s % 86400) / 3600);
+            var m = Math.floor((s % 3600) / 60);
+            var sec = s % 60;
+            return '<div class="preset-row" data-pkey="' + escHtml(k) + '">'
+                + '<div class="preset-row-meta">'
+                + '  <span class="preset-key-tag"><span class="seed-dot" style="background:' + escHtml(pr.color || '#22C55E') + '"></span>' + escHtml(k) + ' &middot; ' + escHtml(pr.tag || '') + '</span>'
+                + '  <input type="text" class="pr-label" value="' + escHtml(pr.label) + '" maxlength="80">'
+                + '</div>'
+                + '<div class="dur-grid dur-grid-4">'
+                + '  <div class="dur-box"><input type="number" class="pr-d" min="0" max="365" value="' + d + '"><span>H</span></div>'
+                + '  <div class="dur-box"><input type="number" class="pr-h" min="0" max="23" value="' + h + '"><span>J</span></div>'
+                + '  <div class="dur-box"><input type="number" class="pr-m" min="0" max="59" value="' + m + '"><span>M</span></div>'
+                + '  <div class="dur-box"><input type="number" class="pr-s" min="0" max="59" value="' + sec + '"><span>D</span></div>'
+                + '</div>'
+                + '<div class="preset-row-actions">'
+                + '  <button type="button" class="btn btn-primary btn-sm" data-pr-act="save">Simpan</button>'
+                + '  <button type="button" class="btn btn-danger-ghost btn-sm" data-pr-act="delete">&times;</button>'
+                + '</div>'
+                + '</div>';
+        }).join('');
+    }
+
+    var presetAdminList = document.getElementById('presetAdminList');
+    if (presetAdminList) {
+        presetAdminList.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-pr-act]');
+            if (!btn) return;
+            var row = btn.closest('.preset-row');
+            if (!row) return;
+            var key = row.getAttribute('data-pkey');
+            var act = btn.getAttribute('data-pr-act');
+
+            if (act === 'delete') {
+                if (confirm('Hapus preset seed "' + key + '"?')) {
+                    apiCall({ action: 'preset_delete', preset_key: key });
+                }
+                return;
+            }
+
+            if (act === 'save') {
+                var label = row.querySelector('.pr-label').value.trim();
+                var durSec = (Number(row.querySelector('.pr-d').value || 0) * 86400)
+                    + (Number(row.querySelector('.pr-h').value || 0) * 3600)
+                    + (Number(row.querySelector('.pr-m').value || 0) * 60)
+                    + Number(row.querySelector('.pr-s').value || 0);
+                var syncEl = document.getElementById('presetSyncWorlds');
+                apiCall({
+                    action: 'preset_save',
+                    preset_key: key,
+                    label: label,
+                    duration_seconds: Math.max(1, durSec),
+                    color: (PRESETS[key] && PRESETS[key].color) || '#22C55E',
+                    sync_worlds: syncEl ? syncEl.checked : false
+                });
+            }
+        });
+    }
+
+    var presetAddForm = document.getElementById('presetAddForm');
+    if (presetAddForm) {
+        presetAddForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var durSec = (Number(document.getElementById('pNewD').value || 0) * 86400)
+                + (Number(document.getElementById('pNewH').value || 0) * 3600)
+                + (Number(document.getElementById('pNewM').value || 0) * 60)
+                + Number(document.getElementById('pNewS').value || 0);
+            apiCall({
+                action: 'preset_save',
+                preset_key: document.getElementById('pNewKey').value.trim(),
+                label: document.getElementById('pNewLabel').value.trim(),
+                duration_seconds: Math.max(1, durSec),
+                color: document.getElementById('pNewColor').value || '#22C55E',
+                sync_worlds: false
+            }).then(function (res) {
+                if (res && res.ok) presetAddForm.reset();
+            });
         });
     }
 

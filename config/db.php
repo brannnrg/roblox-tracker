@@ -113,10 +113,29 @@ function current_user(): ?array
     if (empty($_SESSION['user_id'])) {
         return null;
     }
+
+    $uid = (int) $_SESSION['user_id'];
+    // Pastikan kolom role & seed_presets tersedia lalu sinkronkan role terbaru dari DB
+    $role = (string) ($_SESSION['role'] ?? 'user');
+    try {
+        $pdo = db();
+        ensure_growblox_schema($pdo);
+        $st = $pdo->prepare('SELECT role FROM users WHERE id = ? LIMIT 1');
+        $st->execute([$uid]);
+        $row = $st->fetch();
+        if ($row && ! empty($row['role'])) {
+            $role = (string) $row['role'];
+            $_SESSION['role'] = $role;
+        }
+    } catch (Throwable $e) {
+        // Fallback ke session role
+    }
+
     return [
-        'id'       => (int) $_SESSION['user_id'],
+        'id'       => $uid,
         'username' => (string) ($_SESSION['username'] ?? ''),
         'email'    => (string) ($_SESSION['email'] ?? ''),
+        'role'     => $role,
     ];
 }
 
@@ -134,24 +153,132 @@ function esc(string $value): string
     return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+function default_seed_presets(): array
+{
+    return [
+        'ftank'      => ['label' => 'Fish Tank (FTank)',      'seconds' => 75350,  'color' => '#38BDF8', 'sort' => 1],
+        'pepper'     => ['label' => 'Pepper Tree',            'seconds' => 3825,   'color' => '#FB7185', 'sort' => 2],
+        'chand'      => ['label' => 'Chandelier (Chand)',     'seconds' => 632700, 'color' => '#FBBF24', 'sort' => 3],
+        'laser_grid' => ['label' => 'Laser Grid (LGrid)',     'seconds' => 285360, 'color' => '#22D3EE', 'sort' => 4],
+        'sorcerer'   => ['label' => "Sorcerer's Stone",       'seconds' => 411960, 'color' => '#A855F7', 'sort' => 5],
+        'venus'      => ['label' => 'Venus Guytrap',          'seconds' => 103020, 'color' => '#4ADE80', 'sort' => 6],
+        'htb'        => ['label' => 'High Tech Block',        'seconds' => 240000, 'color' => '#60A5FA', 'sort' => 7],
+        'sci_stat'   => ['label' => 'Science Station',        'seconds' => 43200,  'color' => '#34D399', 'sort' => 8],
+        'tackle'     => ['label' => 'Tackle Box',             'seconds' => 172800, 'color' => '#F97316', 'sort' => 9],
+        'atm'        => ['label' => 'ATM Machine',            'seconds' => 82800,  'color' => '#A3E635', 'sort' => 10],
+    ];
+}
+
+function format_duration_tag(int $totalSeconds): string
+{
+    $s = max(1, $totalSeconds);
+    $d = intdiv($s, 86400);
+    $h = intdiv($s % 86400, 3600);
+    $m = intdiv($s % 3600, 60);
+    $sec = $s % 60;
+    $parts = [];
+    if ($d > 0) $parts[] = $d . 'h';
+    if ($h > 0 || $d > 0) $parts[] = $h . 'j';
+    $parts[] = $m . 'm';
+    if ($sec > 0) $parts[] = $sec . 'd';
+    return implode(' ', $parts);
+}
+
 /**
- * Daftar preset bibit & provider Growtopia / Growblox (durasi akurat sampai detik).
+ * Auto-migrasi aman agar VPS langsung sinkron tanpa perlu SQL manual.
+ */
+function ensure_growblox_schema(PDO $pdo): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+
+    try {
+        // 1. Kolom role di users (otomatis set 'ergi' / akun pertama sebagai admin)
+        if (! $pdo->query("SHOW COLUMNS FROM users LIKE 'role'")->fetch()) {
+            $pdo->exec("ALTER TABLE users ADD COLUMN role ENUM('admin','user') NOT NULL DEFAULT 'user' AFTER password");
+            $pdo->exec("UPDATE users SET role = 'admin' WHERE username = 'ergi' OR id = 1");
+        } else {
+            // Pastikan akun ergi selalu admin
+            $pdo->exec("UPDATE users SET role = 'admin' WHERE username = 'ergi' AND role <> 'admin'");
+        }
+
+        // 2. Kolom duration_seconds di farm_worlds
+        if (! $pdo->query("SHOW COLUMNS FROM farm_worlds LIKE 'duration_seconds'")->fetch()) {
+            $pdo->exec('ALTER TABLE farm_worlds ADD COLUMN duration_seconds INT UNSIGNED NOT NULL DEFAULT 86400 AFTER duration_minutes');
+            $pdo->exec('UPDATE farm_worlds SET duration_seconds = duration_minutes * 60');
+        }
+
+        // 3. Tabel seed_presets + seed awal jika masih kosong
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS seed_presets (
+                id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                preset_key VARCHAR(40) NOT NULL,
+                label VARCHAR(80) NOT NULL,
+                duration_seconds INT UNSIGNED NOT NULL DEFAULT 86400,
+                color VARCHAR(16) NOT NULL DEFAULT '#22C55E',
+                sort_order INT UNSIGNED NOT NULL DEFAULT 10,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_seed_presets_key (preset_key)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+
+        $cnt = (int) $pdo->query('SELECT COUNT(*) FROM seed_presets')->fetchColumn();
+        if ($cnt === 0) {
+            $ins = $pdo->prepare('INSERT INTO seed_presets (preset_key, label, duration_seconds, color, sort_order) VALUES (?, ?, ?, ?, ?)');
+            foreach (default_seed_presets() as $k => $v) {
+                $ins->execute([$k, $v['label'], $v['seconds'], $v['color'], $v['sort']]);
+            }
+        }
+    } catch (Throwable $e) {
+        // Fallback aman
+    }
+}
+
+/**
+ * Daftar preset bibit aktif dari tabel seed_presets (dapat diedit langsung oleh Admin).
  */
 function farm_presets(): array
 {
-    return [
-        'ftank'      => ['label' => 'Fish Tank (FTank)',      'minutes' => 1256,  'seconds' => 75350,  'tag' => '20j 55m 50d', 'color' => '#38BDF8'],
-        'pepper'     => ['label' => 'Pepper Tree',            'minutes' => 64,    'seconds' => 3825,   'tag' => '1j 3m 45d',   'color' => '#FB7185'],
-        'chand'      => ['label' => 'Chandelier (Chand)',     'minutes' => 10545, 'seconds' => 632700, 'tag' => '7h 7j 45m',   'color' => '#FBBF24'],
-        'laser_grid' => ['label' => 'Laser Grid (LGrid)',     'minutes' => 4756,  'seconds' => 285360, 'tag' => '3h 7j 16m',   'color' => '#22D3EE'],
-        'sorcerer'   => ['label' => "Sorcerer's Stone",       'minutes' => 6866,  'seconds' => 411960, 'tag' => '4h 18j 26m',  'color' => '#A855F7'],
-        'venus'      => ['label' => 'Venus Guytrap',          'minutes' => 1717,  'seconds' => 103020, 'tag' => '1h 4j 37m',   'color' => '#4ADE80'],
-        'htb'        => ['label' => 'High Tech Block',        'minutes' => 4000,  'seconds' => 240000, 'tag' => '2h 18j 40m',  'color' => '#60A5FA'],
-        'sci_stat'   => ['label' => 'Science Station',        'minutes' => 720,   'seconds' => 43200,  'tag' => '12j 0m',      'color' => '#34D399'],
-        'tackle'     => ['label' => 'Tackle Box',             'minutes' => 2880,  'seconds' => 172800, 'tag' => '2h 0j 0m',    'color' => '#F97316'],
-        'atm'        => ['label' => 'ATM Machine',            'minutes' => 1380,  'seconds' => 82800,  'tag' => '23j 0m',      'color' => '#A3E635'],
-        'custom'     => ['label' => 'Custom Durasi',          'minutes' => 1440,  'seconds' => 86400,  'tag' => 'Bebas',       'color' => '#94A3B8'],
+    $out = [];
+    try {
+        $pdo = db();
+        ensure_growblox_schema($pdo);
+        $rows = $pdo->query('SELECT * FROM seed_presets ORDER BY sort_order ASC, id ASC')->fetchAll();
+        foreach ($rows as $r) {
+            $sec = max(1, (int) $r['duration_seconds']);
+            $out[(string) $r['preset_key']] = [
+                'id'      => (int) $r['id'],
+                'label'   => (string) $r['label'],
+                'minutes' => max(1, (int) round($sec / 60)),
+                'seconds' => $sec,
+                'tag'     => format_duration_tag($sec),
+                'color'   => (string) $r['color'],
+            ];
+        }
+    } catch (Throwable $e) {
+        foreach (default_seed_presets() as $k => $v) {
+            $out[$k] = [
+                'label'   => $v['label'],
+                'minutes' => max(1, (int) round($v['seconds'] / 60)),
+                'seconds' => $v['seconds'],
+                'tag'     => format_duration_tag($v['seconds']),
+                'color'   => $v['color'],
+            ];
+        }
+    }
+
+    $out['custom'] = [
+        'label'   => 'Custom Durasi',
+        'minutes' => 1440,
+        'seconds' => 86400,
+        'tag'     => 'Bebas',
+        'color'   => '#94A3B8',
     ];
+    return $out;
 }
 
 function is_valid_discord_webhook(string $url): bool

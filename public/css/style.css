@@ -1019,6 +1019,109 @@ body {
 }
 @media (max-width: 640px) {
     .kpi-grid-3 { grid-template-columns: 1fr; }
-    .main-tabs { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
-    .main-tab { justify-content: center; padding: 8px 10px; font-size: 12.5px; }
+    .main-tabs { width: 100%; display: flex; flex-wrap: wrap; }
+    .main-tab { flex: 1 1 auto; justify-content: center; padding: 8px 10px; font-size: 12.5px; }
+}
+
+/* ==================== ADMIN PRESET SEED EDITOR ==================== */
+.admin-pill {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(163, 230, 53, 0.2);
+    color: var(--lime);
+    letter-spacing: 0.08em;
+}
+.tab-count-admin { background: rgba(251, 191, 36, 0.18); color: var(--amber) !important; }
+
+.preset-admin-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 330px;
+    gap: 18px;
+    align-items: start;
+}
+
+.preset-list-card,
+.preset-add-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 20px;
+}
+
+.preset-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.preset-card-head h2, .preset-add-card h3 { margin: 0 0 4px; font-size: 17px; font-weight: 800; }
+.preset-card-head p { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+.sync-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--lime);
+    cursor: pointer;
+    background: rgba(163, 230, 53, 0.08);
+    border: 1px solid rgba(163, 230, 53, 0.25);
+    padding: 6px 10px;
+    border-radius: 8px;
+}
+
+.preset-admin-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.preset-row {
+    display: grid;
+    grid-template-columns: minmax(150px, 1.1fr) minmax(240px, 1.5fr) auto;
+    gap: 10px;
+    align-items: center;
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+}
+
+.preset-row-meta { display: flex; flex-direction: column; gap: 6px; }
+.preset-row-meta input[type="text"] {
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-card);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+}
+.preset-key-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.preset-row-actions { display: flex; gap: 6px; }
+
+#presetAddForm { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+
+@media (max-width: 1024px) {
+    .preset-admin-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+    .preset-row { grid-template-columns: 1fr; }
+    .preset-row-actions { justify-content: flex-end; }
 }

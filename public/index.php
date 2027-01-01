@@ -24,7 +24,7 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/style.css?v=4">
+    <link rel="stylesheet" href="/css/style.css?v=5">
 </head>
 <body>
 
@@ -66,6 +66,9 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
                 <div class="user-chip" title="<?= esc($user['email']) ?>">
                     <span class="user-avatar"><?= esc(strtoupper(substr($user['username'], 0, 1))) ?></span>
                     <span class="user-name">@<?= esc($user['username']) ?></span>
+                    <?php if (($user['role'] ?? 'user') === 'admin'): ?>
+                        <span class="admin-pill">ADMIN</span>
+                    <?php endif ?>
                 </div>
                 <form action="/auth.php" method="post" style="margin:0;">
                     <input type="hidden" name="csrf_token" value="<?= esc($csrf) ?>">
@@ -206,6 +209,12 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
                 <span>Data Akun Farm</span>
                 <span class="tab-count tab-count-lime" id="tabAccReadyCount">0 Ready</span>
             </button>
+            <?php if (($user['role'] ?? 'user') === 'admin'): ?>
+                <button type="button" class="main-tab" data-main-tab="presets">
+                    <span>Preset Seed</span>
+                    <span class="tab-count tab-count-admin">ADMIN</span>
+                </button>
+            <?php endif ?>
         </nav>
 
         <!-- ==================== TAB 1: WORLD FARMING ==================== -->
@@ -321,6 +330,55 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
                 <div class="empty-box">Memuat data akun farm...</div>
             </section>
         </div>
+
+        <?php if (($user['role'] ?? 'user') === 'admin'): ?>
+        <!-- ==================== TAB 3: ADMIN PRESET WAKTU DEFAULT SEED ==================== -->
+        <div id="viewPresets" hidden>
+            <div class="preset-admin-layout">
+                <section class="preset-list-card">
+                    <div class="preset-card-head">
+                        <div>
+                            <h2>Waktu Default Seed (Global)</h2>
+                            <p>Ubah durasi default (Hari / Jam / Menit / Detik) langsung dari sini. Semua akun otomatis memakai waktu terbaru.</p>
+                        </div>
+                        <label class="sync-check">
+                            <input type="checkbox" id="presetSyncWorlds" checked>
+                            <span>Sinkronkan ke world yang ada</span>
+                        </label>
+                    </div>
+                    <div id="presetAdminList" class="preset-admin-list"></div>
+                </section>
+
+                <aside class="preset-add-card">
+                    <h3>+ Tambah Preset Seed Baru</h3>
+                    <form id="presetAddForm">
+                        <div class="field">
+                            <label for="pNewKey">Kode Unik (huruf kecil)</label>
+                            <input id="pNewKey" type="text" placeholder="Contoh: lgrid_v2" required maxlength="40">
+                        </div>
+                        <div class="field">
+                            <label for="pNewLabel">Nama Seed / Bibit</label>
+                            <input id="pNewLabel" type="text" placeholder="Contoh: Laser Grid" required maxlength="80">
+                        </div>
+                        <div class="field">
+                            <label>Durasi Default (Hari / Jam / Mnt / Dtk)</label>
+                            <div class="dur-grid dur-grid-4">
+                                <div class="dur-box"><input id="pNewD" type="number" min="0" max="365" value="0"><span>H</span></div>
+                                <div class="dur-box"><input id="pNewH" type="number" min="0" max="23" value="12"><span>J</span></div>
+                                <div class="dur-box"><input id="pNewM" type="number" min="0" max="59" value="0"><span>M</span></div>
+                                <div class="dur-box"><input id="pNewS" type="number" min="0" max="59" value="0"><span>D</span></div>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="pNewColor">Warna Badge</label>
+                            <input id="pNewColor" type="color" value="#22C55E" style="height:38px; padding:4px; cursor:pointer;">
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-block">Tambah Preset Seed</button>
+                    </form>
+                </aside>
+            </div>
+        </div>
+        <?php endif ?>
 
         <!-- ==================== MODAL TAMBAH / EDIT WORLD ==================== -->
         <div class="modal-backdrop" id="worldModal" hidden>
@@ -544,6 +602,7 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
         <script>
             window.GROWBLOX_CONFIG = {
                 csrfToken: <?= json_encode($csrf) ?>,
+                isAdmin: <?= json_encode(($user['role'] ?? 'user') === 'admin') ?>,
                 presets: <?= json_encode($presets, JSON_UNESCAPED_UNICODE) ?>
             };
         </script>
@@ -552,6 +611,6 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
 
 <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-<script src="/js/app.js?v=5"></script>
+<script src="/js/app.js?v=6"></script>
 </body>
 </html>

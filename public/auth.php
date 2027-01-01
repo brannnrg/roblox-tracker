@@ -66,6 +66,7 @@ if ($action === 'register') {
 
     try {
         $pdo = db();
+        ensure_growblox_schema($pdo);
         $chk = $pdo->prepare('SELECT id FROM users WHERE email = ? OR username = ? LIMIT 1');
         $chk->execute([$email, $username]);
         if ($chk->fetch()) {
@@ -75,15 +76,18 @@ if ($action === 'register') {
             exit;
         }
 
-        $hash = password_hash($password, PASSWORD_DEFAULT);
-        $ins  = $pdo->prepare('INSERT INTO users (username, email, password) VALUES (?, ?, ?)');
-        $ins->execute([$username, $email, $hash]);
+        $userCount = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
+        $role      = ($userCount === 0 || strtolower($username) === 'ergi') ? 'admin' : 'user';
+        $hash      = password_hash($password, PASSWORD_DEFAULT);
+        $ins       = $pdo->prepare('INSERT INTO users (username, email, password, role) VALUES (?, ?, ?, ?)');
+        $ins->execute([$username, $email, $hash, $role]);
         $userId = (int) $pdo->lastInsertId();
 
         session_regenerate_id(true);
         $_SESSION['user_id']       = $userId;
         $_SESSION['username']      = $username;
         $_SESSION['email']         = $email;
+        $_SESSION['role']          = $role;
         $_SESSION['flash_success'] = "Selamat datang, {$username}! Akun berhasil dibuat.";
         header('Location: /');
         exit;
@@ -108,7 +112,8 @@ if ($action === 'login') {
 
     try {
         $pdo  = db();
-        $stmt = $pdo->prepare('SELECT id, username, email, password FROM users WHERE email = ? OR username = ? LIMIT 1');
+        ensure_growblox_schema($pdo);
+        $stmt = $pdo->prepare('SELECT id, username, email, password, role FROM users WHERE email = ? OR username = ? LIMIT 1');
         $stmt->execute([strtolower($identity), $identity]);
         $user = $stmt->fetch();
 
@@ -123,6 +128,7 @@ if ($action === 'login') {
         $_SESSION['user_id']       = (int) $user['id'];
         $_SESSION['username']      = (string) $user['username'];
         $_SESSION['email']         = (string) $user['email'];
+        $_SESSION['role']          = (string) ($user['role'] ?? 'user');
         $_SESSION['flash_success'] = "Berhasil masuk sebagai {$user['username']}.";
         header('Location: /');
         exit;
