@@ -52,9 +52,12 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
         <div class="topbar-right">
             <a class="btn btn-ghost btn-sm" href="https://ergigibrani.my.id">&larr; <span class="hide-xs">ergigibrani.my.id</span><span class="show-xs">Profile</span></a>
             <?php if ($user): ?>
-                <button type="button" class="btn btn-ghost btn-sm" id="notifToggle" title="Aktifkan notifikasi saat world ready panen">
+                <button type="button" class="btn btn-ghost btn-sm" id="notifToggle" title="Aktifkan notifikasi & suara saat world ready panen">
                     <span class="notif-dot" id="notifDot"></span>
                     <span class="hide-xs" id="notifLabel">Notif Ready</span>
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnTestNotif" title="Tes suara alarm & pop-up notifikasi">
+                    <span class="hide-xs">Tes Notif</span><span class="show-xs">Tes</span>
                 </button>
                 <div class="user-chip" title="<?= esc($user['email']) ?>">
                     <span class="user-avatar"><?= esc(strtoupper(substr($user['username'], 0, 1))) ?></span>
@@ -507,6 +510,6 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
 
 <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-<script src="/js/app.js?v=2"></script>
+<script src="/js/app.js?v=3"></script>
 </body>
 </html>

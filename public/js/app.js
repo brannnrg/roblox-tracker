@@ -98,10 +98,53 @@
         return w.harvest_ts <= nowSec ? 'ready' : 'growing';
     }
 
-    // ==================== 2. BROWSER NOTIFICATION TOGGLE ====================
+    // ==================== 2. BROWSER NOTIFICATION, CHIME ALARM & BLINKING TAB TITLE ====================
     var notifBtn = document.getElementById('notifToggle');
     var notifDot = document.getElementById('notifDot');
     var notifLabel = document.getElementById('notifLabel');
+    var testNotifBtn = document.getElementById('btnTestNotif');
+    var baseTitle = 'GROWBLOX — World Farming & Account Tracker';
+    var lastReadyCount = 0;
+    var titleBlinkToggle = false;
+    var audioCtx = null;
+
+    // Synthesize crisp 4-note gaming harvest chime via Web Audio API (no external audio file needed)
+    function playHarvestChime() {
+        try {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            if (!audioCtx) audioCtx = new AC();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            var notes = [523.25, 659.25, 783.99, 1046.5]; // C5 -> E5 -> G5 -> C6
+            var start = audioCtx.currentTime;
+            notes.forEach(function (freq, idx) {
+                var osc = audioCtx.createOscillator();
+                var gain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, start + idx * 0.11);
+
+                gain.gain.setValueAtTime(0.0001, start + idx * 0.11);
+                gain.gain.exponentialRampToValueAtTime(0.18, start + idx * 0.11 + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + idx * 0.11 + 0.38);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(start + idx * 0.11);
+                osc.stop(start + idx * 0.11 + 0.4);
+            });
+        } catch (e) {
+            // Ignore autoplay restriction if user hasn't interacted yet
+        }
+    }
+
+    function sendDesktopNotification(title, body) {
+        if (notifEnabled && ('Notification' in window) && Notification.permission === 'granted') {
+            try {
+                new Notification(title, { body: body, icon: '/favicon.svg' });
+            } catch (e) {}
+        }
+    }
 
     function syncNotifUI() {
         var active = notifEnabled && ('Notification' in window) && Notification.permission === 'granted';
@@ -113,20 +156,49 @@
     if (notifBtn) {
         notifBtn.addEventListener('click', function () {
             if (!('Notification' in window)) {
-                showToast('Browser ini tidak mendukung notifikasi.', true);
+                notifEnabled = !notifEnabled;
+                localStorage.setItem('growblox_notif', notifEnabled ? '1' : '0');
+                showToast(notifEnabled ? 'Suara alarm panen diaktifkan.' : 'Suara alarm panen dimatikan.');
                 return;
             }
             if (Notification.permission === 'granted') {
                 notifEnabled = !notifEnabled;
                 localStorage.setItem('growblox_notif', notifEnabled ? '1' : '0');
                 syncNotifUI();
-                showToast(notifEnabled ? 'Notifikasi panen diaktifkan.' : 'Notifikasi panen dimatikan.');
+                if (notifEnabled) playHarvestChime();
+                showToast(notifEnabled ? 'Notifikasi & suara alarm diaktifkan.' : 'Notifikasi panen dimatikan.');
             } else {
                 Notification.requestPermission().then(function (perm) {
                     notifEnabled = perm === 'granted';
                     localStorage.setItem('growblox_notif', notifEnabled ? '1' : '0');
                     syncNotifUI();
-                    showToast(notifEnabled ? 'Notifikasi panen diaktifkan!' : 'Izin notifikasi ditolak.', !notifEnabled);
+                    if (notifEnabled) playHarvestChime();
+                    showToast(notifEnabled ? 'Notifikasi & suara alarm diaktifkan!' : 'Izin notifikasi ditolak (suara alarm tetap tersedia).', !notifEnabled);
+                });
+            }
+        });
+    }
+
+    if (testNotifBtn) {
+        testNotifBtn.addEventListener('click', function () {
+            playHarvestChime();
+            showToast('TES NOTIF: World FARMERG1 (Laser Grid) siap dipanen!');
+            if (('Notification' in window) && Notification.permission === 'granted') {
+                new Notification('GROWBLOX — TES NOTIFIKASI PANEN!', {
+                    body: 'Suara alarm & notifikasi panen berfungsi normal!',
+                    icon: '/favicon.svg'
+                });
+            } else if (('Notification' in window) && Notification.permission === 'default') {
+                Notification.requestPermission().then(function (perm) {
+                    if (perm === 'granted') {
+                        notifEnabled = true;
+                        localStorage.setItem('growblox_notif', '1');
+                        syncNotifUI();
+                        new Notification('GROWBLOX — TES NOTIFIKASI PANEN!', {
+                            body: 'Notifikasi Windows/HP & suara alarm aktif!',
+                            icon: '/favicon.svg'
+                        });
+                    }
                 });
             }
         });
@@ -226,6 +298,8 @@
         });
 
         var setTxt = function (id, val) { var el = document.getElementById(id); if (el) el.textContent = val; };
+        lastReadyCount = readyCount;
+        if (readyCount === 0) document.title = baseTitle;
         setTxt('tabWorldCount', worlds.length);
         setTxt('statReady', readyCount);
         setTxt('statBreaking', breakCount);
@@ -439,12 +513,12 @@
                 if (!notifiedIds[w.id]) {
                     notifiedIds[w.id] = true;
                     needsFullRerender = true;
+                    playHarvestChime();
                     showToast('READY PANEN! World ' + w.world_name + ' sudah siap dipanen!');
-                    if (notifEnabled && ('Notification' in window) && Notification.permission === 'granted') {
-                        new Notification('GROWBLOX — READY PANEN!', {
-                            body: 'World ' + w.world_name + ' (' + w.farmable + ') sudah siap dipanen!'
-                        });
-                    }
+                    sendDesktopNotification(
+                        'GROWBLOX — READY PANEN!',
+                        'World ' + w.world_name + ' (' + w.farmable + ') sudah siap dipanen sekarang!'
+                    );
                 }
                 return;
             }
@@ -458,6 +532,14 @@
         });
 
         if (needsFullRerender) renderAll();
+
+        // Judul tab berkedip otomatis jika ada world READY PANEN
+        if (lastReadyCount > 0) {
+            titleBlinkToggle = !titleBlinkToggle;
+            document.title = titleBlinkToggle
+                ? '(' + lastReadyCount + ' READY!) GROWBLOX'
+                : 'PANEN SEKARANG! • GROWBLOX';
+        }
     }
     setInterval(tickClockAndTimers, 1000);
 
