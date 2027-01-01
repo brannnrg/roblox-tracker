@@ -446,6 +446,7 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
                             <label for="fPlantMode">Status World Saat Ini</label>
                             <select id="fPlantMode">
                                 <option value="now">Tanam Sekarang (mulai hitung)</option>
+                                <option value="ready">Ready Panen / Harvest (siap dipanen sekarang)</option>
                                 <option value="remaining">Sudah Ditanam (isi sisa waktu)</option>
                                 <option value="breaking">Proses Break (sedang di-break)</option>
                                 <option value="empty">Kosong / Siap Plant</option>

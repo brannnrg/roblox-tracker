@@ -379,12 +379,19 @@ if ($method === 'POST') {
         $plantedAt      = null;
         $harvestAt      = null;
         $breakStartedAt = null;
+        $notifiedAt     = null;
 
         if ($plantMode === 'now') {
             $now       = time();
             $status    = 'growing';
             $plantedAt = date('Y-m-d H:i:s', $now);
             $harvestAt = date('Y-m-d H:i:s', $now + $durationSec);
+        } elseif ($plantMode === 'ready') {
+            $now        = time();
+            $status     = 'growing';
+            $plantedAt  = date('Y-m-d H:i:s', max(0, $now - $durationSec));
+            $harvestAt  = date('Y-m-d H:i:s', $now);
+            $notifiedAt = date('Y-m-d H:i:s', $now); // Tidak perlu spam Discord karena baru ditambah dalam kondisi ready
         } elseif ($plantMode === 'remaining') {
             $remSec = isset($data['remaining_seconds'])
                 ? max(0, min(31536000, (int) $data['remaining_seconds']))
@@ -403,12 +410,12 @@ if ($method === 'POST') {
         if ($action === 'create') {
             $stmt = $pdo->prepare(
                 'INSERT INTO farm_worlds
-                    (user_id, world_name, farmable, preset_key, duration_minutes, duration_seconds, tree_count, status, planted_at, harvest_at, break_started_at, worker_account_id, worker_nick, notes)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    (user_id, world_name, farmable, preset_key, duration_minutes, duration_seconds, tree_count, status, planted_at, harvest_at, discord_notified_at, break_started_at, worker_account_id, worker_nick, notes)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $stmt->execute([
                 $userId, $worldName, $farmable, $presetKey, $duration, $durationSec, $treeCount,
-                $status, $plantedAt, $harvestAt, $breakStartedAt, $workerAccId, $workerNick,
+                $status, $plantedAt, $harvestAt, $notifiedAt, $breakStartedAt, $workerAccId, $workerNick,
                 $notes !== '' ? $notes : null,
             ]);
 
@@ -440,7 +447,7 @@ if ($method === 'POST') {
                  worker_account_id = ?, worker_nick = ?, notes = ?
              WHERE id = ? AND user_id = ?'
         );
-        $resetNotif = ($plantMode === 'keep') ? $existing['discord_notified_at'] : null;
+        $resetNotif = ($plantMode === 'keep') ? $existing['discord_notified_at'] : $notifiedAt;
         $upd->execute([
             $worldName, $farmable, $presetKey, $duration, $durationSec, $treeCount,
             $status, $plantedAt, $harvestAt, $resetNotif, $breakStartedAt,
