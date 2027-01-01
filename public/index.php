@@ -52,6 +52,10 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
         <div class="topbar-right">
             <a class="btn btn-ghost btn-sm" href="https://ergigibrani.my.id">&larr; <span class="hide-xs">ergigibrani.my.id</span><span class="show-xs">Profile</span></a>
             <?php if ($user): ?>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnDiscordSettings" title="Atur Discord Webhook untuk notifikasi 24 jam ke HP">
+                    <span class="notif-dot" id="discordDot"></span>
+                    <span>Discord</span>
+                </button>
                 <button type="button" class="btn btn-ghost btn-sm" id="notifToggle" title="Aktifkan notifikasi & suara saat world ready panen">
                     <span class="notif-dot" id="notifDot"></span>
                     <span class="hide-xs" id="notifLabel">Notif Ready</span>
@@ -499,6 +503,36 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
             </div>
         </div>
 
+        <!-- ==================== MODAL PENGATURAN DISCORD WEBHOOK ==================== -->
+        <div class="modal-backdrop" id="discordModal" hidden>
+            <div class="modal-card modal-card-sm" role="dialog" aria-modal="true" aria-labelledby="discordModalTitle">
+                <div class="modal-head">
+                    <h2 id="discordModalTitle">Notifikasi Discord 24 Jam</h2>
+                    <button type="button" class="modal-close" id="discordClose" aria-label="Tutup">&times;</button>
+                </div>
+
+                <form id="discordForm">
+                    <p class="modal-desc">
+                        Tempel <strong>Discord Webhook URL</strong> channel kamu di sini. Server otomatis mengirim notifikasi
+                        <strong>READY PANEN!</strong> setiap menit walaupun browser &amp; laptop sedang mati.
+                    </p>
+
+                    <div class="field">
+                        <label for="dWebhookUrl">Discord Webhook URL</label>
+                        <input id="dWebhookUrl" type="url" placeholder="https://discord.com/api/webhooks/..." maxlength="255">
+                    </div>
+
+                    <div class="modal-foot" style="justify-content:space-between;">
+                        <button type="button" class="btn btn-outline" id="btnTestDiscord">Tes Kirim</button>
+                        <div style="display:flex; gap:8px;">
+                            <button type="button" class="btn btn-ghost" id="discordCancel">Tutup</button>
+                            <button type="submit" class="btn btn-primary">Simpan</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <script>
             window.GROWBLOX_CONFIG = {
                 csrfToken: <?= json_encode($csrf) ?>,
@@ -510,6 +544,6 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
 
 <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-<script src="/js/app.js?v=3"></script>
+<script src="/js/app.js?v=4"></script>
 </body>
 </html>

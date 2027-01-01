@@ -94,10 +94,15 @@ function fetch_user_state(int $userId): array
         ];
     }
 
+    $uStmt = $pdo->prepare('SELECT discord_webhook FROM users WHERE id = ? LIMIT 1');
+    $uStmt->execute([$userId]);
+    $uRow = $uStmt->fetch();
+
     return [
-        'server_time' => time(),
-        'worlds'      => $worlds,
-        'accounts'    => $accounts,
+        'server_time'     => time(),
+        'discord_webhook' => (string) ($uRow['discord_webhook'] ?? ''),
+        'worlds'          => $worlds,
+        'accounts'        => $accounts,
     ];
 }
 
@@ -142,6 +147,53 @@ if ($method === 'POST') {
     $action  = (string) ($data['action'] ?? '');
     $presets = farm_presets();
     $pdo     = db();
+
+    // ==================== DISCORD WEBHOOK PER AKUN ====================
+    if ($action === 'save_discord') {
+        $url = trim((string) ($data['discord_webhook'] ?? ''));
+        if ($url !== '' && ! is_valid_discord_webhook($url)) {
+            json_response(['ok' => false, 'error' => 'URL Discord Webhook tidak valid. Harus diawali https://discord.com/api/webhooks/...'], 422);
+        }
+        $pdo->prepare('UPDATE users SET discord_webhook = ? WHERE id = ?')
+            ->execute([$url !== '' ? $url : null, $userId]);
+
+        $msg = $url !== ''
+            ? 'Discord Webhook tersimpan! Notifikasi otomatis 24 jam aktif.'
+            : 'Discord Webhook dihapus / dimatikan.';
+        json_response(array_merge(['ok' => true, 'message' => $msg], fetch_user_state($userId)));
+    }
+
+    if ($action === 'test_discord') {
+        $url = trim((string) ($data['discord_webhook'] ?? ''));
+        if ($url === '') {
+            $uStmt = $pdo->prepare('SELECT discord_webhook FROM users WHERE id = ? LIMIT 1');
+            $uStmt->execute([$userId]);
+            $url = (string) (($uStmt->fetch())['discord_webhook'] ?? '');
+        }
+        if ($url === '') {
+            json_response(['ok' => false, 'error' => 'Masukkan URL Discord Webhook terlebih dahulu.'], 422);
+        }
+
+        $appUrl = rtrim(env_val('APP_URL', 'https://roblox.ergigibrani.my.id'), '/');
+        $embed  = [
+            'title'       => 'READY PANEN! — Tes Notifikasi GROWBLOX',
+            'description' => "Hai **@{$user['username']}**, Discord Webhook akun kamu berhasil terhubung! Setiap kali ada world matang (00:00:00), notifikasi otomatis masuk ke channel ini 24 jam nonstop.",
+            'color'       => 2278750,
+            'fields'      => [
+                ['name' => 'Akun',      'value' => '@' . $user['username'], 'inline' => true],
+                ['name' => 'Status',    'value' => 'WEBHOOK AKTIF',         'inline' => true],
+                ['name' => 'Dashboard', 'value' => $appUrl,                 'inline' => false],
+            ],
+            'footer'      => ['text' => 'GROWBLOX Farm Tracker • Tes Koneksi'],
+            'timestamp'   => gmdate('c'),
+        ];
+
+        $res = send_discord_webhook($url, $embed);
+        if (! $res['ok']) {
+            json_response(['ok' => false, 'error' => $res['error']], 400);
+        }
+        json_response(['ok' => true, 'message' => 'Tes notifikasi berhasil dikirim ke Discord! Cek channel kamu.']);
+    }
 
     // ==================== CRUD DATA AKUN FARM (LVL 10 RULE) ====================
     if ($action === 'acc_create' || $action === 'acc_update') {
@@ -308,13 +360,14 @@ if ($method === 'POST') {
         $upd = $pdo->prepare(
             'UPDATE farm_worlds
              SET world_name = ?, farmable = ?, preset_key = ?, duration_minutes = ?, tree_count = ?,
-                 status = ?, planted_at = ?, harvest_at = ?, break_started_at = ?,
+                 status = ?, planted_at = ?, harvest_at = ?, discord_notified_at = ?, break_started_at = ?,
                  worker_account_id = ?, worker_nick = ?, notes = ?
              WHERE id = ? AND user_id = ?'
         );
+        $resetNotif = ($plantMode === 'keep') ? $existing['discord_notified_at'] : null;
         $upd->execute([
             $worldName, $farmable, $presetKey, $duration, $treeCount,
-            $status, $plantedAt, $harvestAt, $breakStartedAt,
+            $status, $plantedAt, $harvestAt, $resetNotif, $breakStartedAt,
             $workerAccId, $workerNick, $notes !== '' ? $notes : null,
             $id, $userId,
         ]);
@@ -376,7 +429,7 @@ if ($method === 'POST') {
         // Lepas worker saat selesai break & mulai tumbuh agar akun siap kerja di world lain
         $upd = $pdo->prepare(
             'UPDATE farm_worlds
-             SET status = ?, planted_at = ?, harvest_at = ?, break_started_at = NULL,
+             SET status = ?, planted_at = ?, harvest_at = ?, discord_notified_at = NULL, break_started_at = NULL,
                  worker_account_id = NULL, worker_nick = NULL
              WHERE id = ? AND user_id = ?'
         );

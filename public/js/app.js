@@ -20,6 +20,7 @@
     var PRESETS = window.GROWBLOX_CONFIG.presets || {};
     var worlds = [];
     var accounts = [];
+    var savedDiscordWebhook = '';
     var clockOffsetSec = 0;
 
     var activeMainTab = 'worlds';
@@ -41,6 +42,9 @@
     var breakFormEl = document.getElementById('breakForm');
     var accModalEl = document.getElementById('accountModal');
     var accFormEl = document.getElementById('accountForm');
+    var discordModalEl = document.getElementById('discordModal');
+    var discordFormEl = document.getElementById('discordForm');
+    var discordDot = document.getElementById('discordDot');
     var toastStack = document.getElementById('toastStack');
 
     function nowServerSec() {
@@ -242,6 +246,10 @@
                 }
                 if (Array.isArray(json.worlds)) worlds = json.worlds;
                 if (Array.isArray(json.accounts)) accounts = json.accounts;
+                if (typeof json.discord_webhook === 'string') {
+                    savedDiscordWebhook = json.discord_webhook;
+                    if (discordDot) discordDot.classList.toggle('is-on', savedDiscordWebhook !== '');
+                }
                 renderAll();
                 renderAccounts();
                 populateWorkerSelects();
@@ -734,26 +742,55 @@
         setTimeout(function () { document.getElementById('aNick').focus(); }, 40);
     }
 
+    function openDiscordModal() {
+        if (!discordModalEl) return;
+        var inp = document.getElementById('dWebhookUrl');
+        if (inp) inp.value = savedDiscordWebhook || '';
+        discordModalEl.hidden = false;
+        setTimeout(function () { if (inp) inp.focus(); }, 40);
+    }
+
     function closeAllModals() {
         if (modalEl) modalEl.hidden = true;
         if (breakModalEl) breakModalEl.hidden = true;
         if (accModalEl) accModalEl.hidden = true;
+        if (discordModalEl) discordModalEl.hidden = true;
     }
 
     var bindClick = function (id, fn) { var el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
     bindClick('btnAddWorld', function () { openModal(null); });
     bindClick('btnAddAccount', function () { openAccountModal(null); });
     bindClick('btnAddAccount2', function () { openAccountModal(null); });
+    bindClick('btnDiscordSettings', openDiscordModal);
     bindClick('modalClose', closeAllModals);
     bindClick('modalCancel', closeAllModals);
     bindClick('breakClose', closeAllModals);
     bindClick('breakCancel', closeAllModals);
     bindClick('accClose', closeAllModals);
     bindClick('accCancel', closeAllModals);
+    bindClick('discordClose', closeAllModals);
+    bindClick('discordCancel', closeAllModals);
 
-    [modalEl, breakModalEl, accModalEl].forEach(function (m) {
+    [modalEl, breakModalEl, accModalEl, discordModalEl].forEach(function (m) {
         if (m) m.addEventListener('click', function (e) { if (e.target === m) closeAllModals(); });
     });
+
+    var btnTestDiscord = document.getElementById('btnTestDiscord');
+    if (btnTestDiscord) {
+        btnTestDiscord.addEventListener('click', function () {
+            var url = (document.getElementById('dWebhookUrl').value || '').trim();
+            apiCall({ action: 'test_discord', discord_webhook: url });
+        });
+    }
+
+    if (discordFormEl) {
+        discordFormEl.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var url = (document.getElementById('dWebhookUrl').value || '').trim();
+            apiCall({ action: 'save_discord', discord_webhook: url })
+                .then(function (res) { if (res && res.ok) closeAllModals(); });
+        });
+    }
 
     if (formEl) {
         formEl.addEventListener('submit', function (e) {

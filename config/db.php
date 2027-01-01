@@ -153,3 +153,64 @@ function farm_presets(): array
         'custom'     => ['label' => 'Custom Durasi',          'minutes' => 1440,  'tag' => 'Bebas',     'color' => '#94A3B8'],
     ];
 }
+
+function is_valid_discord_webhook(string $url): bool
+{
+    return (bool) preg_match('#^https://(discord\.com|discordapp\.com)/api/webhooks/\d+/[A-Za-z0-9_\-]+$#', $url);
+}
+
+/**
+ * Mengirim embed notifikasi ke Discord Webhook (mendukung cURL & stream context).
+ */
+function send_discord_webhook(string $webhookUrl, array $embed, string $content = ''): array
+{
+    if (! is_valid_discord_webhook($webhookUrl)) {
+        return ['ok' => false, 'error' => 'URL Discord Webhook tidak valid. Harus diawali https://discord.com/api/webhooks/...'];
+    }
+
+    $body = [
+        'username' => 'GROWBLOX Farm Tracker',
+        'embeds'   => [$embed],
+    ];
+    if ($content !== '') {
+        $body['content'] = $content;
+    }
+
+    $json = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+    if (function_exists('curl_init')) {
+        $ch = curl_init($webhookUrl);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $json,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json; charset=utf-8'],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 12,
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err  = curl_error($ch);
+        curl_close($ch);
+
+        if ($code >= 200 && $code < 300) {
+            return ['ok' => true, 'code' => $code];
+        }
+        return ['ok' => false, 'error' => $err !== '' ? $err : "Discord menolak request (HTTP {$code})."];
+    }
+
+    $ctx = stream_context_create([
+        'http' => [
+            'method'        => 'POST',
+            'header'        => "Content-Type: application/json; charset=utf-8\r\n",
+            'content'       => $json,
+            'timeout'       => 12,
+            'ignore_errors' => true,
+        ],
+    ]);
+    @file_get_contents($webhookUrl, false, $ctx);
+    $statusLine = $http_response_header[0] ?? '';
+    if (preg_match('/\s(2\d\d)\s/', $statusLine)) {
+        return ['ok' => true, 'code' => 204];
+    }
+    return ['ok' => false, 'error' => 'Gagal menghubungi Discord (' . $statusLine . ').'];
+}
