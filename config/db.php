@@ -1,0 +1,155 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Core Bootstrap, Env Loader, PDO MySQL, Session, CSRF, & Growtopia Farmable Presets.
+ */
+
+function load_env_file(string $path): void
+{
+    if (! is_file($path)) {
+        return;
+    }
+
+    $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if (! is_array($lines)) {
+        return;
+    }
+
+    foreach ($lines as $line) {
+        $line = trim($line);
+        if ($line === '' || str_starts_with($line, '#')) {
+            continue;
+        }
+        $pos = strpos($line, '=');
+        if ($pos === false) {
+            continue;
+        }
+        $key = trim(substr($line, 0, $pos));
+        $val = trim(substr($line, $pos + 1));
+        if (strlen($val) >= 2 && (($val[0] === '"' && str_ends_with($val, '"')) || ($val[0] === "'" && str_ends_with($val, "'")))) {
+            $val = substr($val, 1, -1);
+        }
+        if ($key !== '' && getenv($key) === false) {
+            putenv("{$key}={$val}");
+            $_ENV[$key] = $val;
+        }
+    }
+}
+
+load_env_file(dirname(__DIR__) . DIRECTORY_SEPARATOR . '.env');
+
+date_default_timezone_set(env_val('APP_TIMEZONE', 'Asia/Jakarta'));
+
+function env_val(string $key, string $default = ''): string
+{
+    $val = getenv($key);
+    return $val === false ? $default : (string) $val;
+}
+
+function start_app_session(): void
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        return;
+    }
+
+    $isHttps = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+
+    session_name('growblox_sid');
+    session_set_cookie_params([
+        'lifetime' => 60 * 60 * 24 * 14, // 14 hari
+        'path'     => '/',
+        'secure'   => $isHttps,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+    session_start();
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+
+    $host = env_val('DB_HOST', '127.0.0.1');
+    $port = env_val('DB_PORT', '3306');
+    $name = env_val('DB_NAME', 'db_growblox');
+    $user = env_val('DB_USER', 'root');
+    $pass = env_val('DB_PASS', '');
+
+    $dsn = "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4";
+    $pdo = new PDO($dsn, $user, $pass, [
+        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES   => false,
+    ]);
+
+    return $pdo;
+}
+
+function csrf_token(): string
+{
+    start_app_session();
+    if (empty($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return (string) $_SESSION['csrf_token'];
+}
+
+function verify_csrf(?string $token): bool
+{
+    start_app_session();
+    $expected = (string) ($_SESSION['csrf_token'] ?? '');
+    return $expected !== '' && is_string($token) && hash_equals($expected, $token);
+}
+
+function current_user(): ?array
+{
+    start_app_session();
+    if (empty($_SESSION['user_id'])) {
+        return null;
+    }
+    return [
+        'id'       => (int) $_SESSION['user_id'],
+        'username' => (string) ($_SESSION['username'] ?? ''),
+        'email'    => (string) ($_SESSION['email'] ?? ''),
+    ];
+}
+
+function json_response(array $payload, int $status = 200): never
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function esc(string $value): string
+{
+    return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+/**
+ * Daftar preset bibit & provider Growtopia / Growblox populer (durasi akurat dalam menit).
+ */
+function farm_presets(): array
+{
+    return [
+        'laser_grid' => ['label' => 'Laser Grid (LGrid)',     'minutes' => 4756,  'tag' => '3h 7j 16m', 'color' => '#22D3EE'],
+        'chand'      => ['label' => 'Chandelier (Chand)',     'minutes' => 10545, 'tag' => '7h 7j 45m', 'color' => '#FBBF24'],
+        'pepper'     => ['label' => 'Pepper Tree',            'minutes' => 2006,  'tag' => '1h 9j 26m', 'color' => '#FB7185'],
+        'ftank'      => ['label' => 'Fish Tank (FTank)',      'minutes' => 1536,  'tag' => '1h 1j 36m', 'color' => '#38BDF8'],
+        'sorcerer'   => ['label' => "Sorcerer's Stone",       'minutes' => 6866,  'tag' => '4h 18j 26m','color' => '#A855F7'],
+        'venus'      => ['label' => 'Venus Guytrap',          'minutes' => 1717,  'tag' => '1h 4j 37m', 'color' => '#4ADE80'],
+        'htb'        => ['label' => 'High Tech Block',        'minutes' => 4000,  'tag' => '2h 18j 40m','color' => '#60A5FA'],
+        'sci_stat'   => ['label' => 'Science Station',        'minutes' => 720,   'tag' => '12j 0m',    'color' => '#34D399'],
+        'tackle'     => ['label' => 'Tackle Box',             'minutes' => 2880,  'tag' => '2h 0j 0m',  'color' => '#F97316'],
+        'atm'        => ['label' => 'ATM Machine',            'minutes' => 1380,  'tag' => '23j 0m',    'color' => '#A3E635'],
+        'custom'     => ['label' => 'Custom Durasi',          'minutes' => 1440,  'tag' => 'Bebas',     'color' => '#94A3B8'],
+    ];
+}
