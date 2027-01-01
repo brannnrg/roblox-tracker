@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS `farm_worlds` (
   `farmable` VARCHAR(80) NOT NULL,
   `preset_key` VARCHAR(40) NOT NULL DEFAULT 'custom',
   `duration_minutes` INT UNSIGNED NOT NULL DEFAULT 1440,
+  `duration_seconds` INT UNSIGNED NOT NULL DEFAULT 86400,
   `tree_count` INT UNSIGNED NOT NULL DEFAULT 0,
   `status` ENUM('growing', 'breaking', 'empty') NOT NULL DEFAULT 'empty',
   `planted_at` DATETIME NULL DEFAULT NULL,

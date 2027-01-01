@@ -24,7 +24,7 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/style.css?v=3">
+    <link rel="stylesheet" href="/css/style.css?v=4">
 </head>
 <body>
 
@@ -362,19 +362,23 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
                     </div>
 
                     <div class="field">
-                        <label>Durasi Tumbuh Penuh (Hari / Jam / Menit)</label>
-                        <div class="dur-grid">
+                        <label>Durasi Tumbuh Penuh (Hari / Jam / Menit / Detik)</label>
+                        <div class="dur-grid dur-grid-4">
                             <div class="dur-box">
-                                <input id="fDurDays" type="number" min="0" max="365" value="3">
+                                <input id="fDurDays" type="number" min="0" max="365" value="0">
                                 <span>Hari</span>
                             </div>
                             <div class="dur-box">
-                                <input id="fDurHours" type="number" min="0" max="23" value="7">
+                                <input id="fDurHours" type="number" min="0" max="23" value="20">
                                 <span>Jam</span>
                             </div>
                             <div class="dur-box">
-                                <input id="fDurMins" type="number" min="0" max="59" value="16">
-                                <span>Menit</span>
+                                <input id="fDurMins" type="number" min="0" max="59" value="55">
+                                <span>Mnt</span>
+                            </div>
+                            <div class="dur-box">
+                                <input id="fDurSecs" type="number" min="0" max="59" value="50">
+                                <span>Dtk</span>
                             </div>
                         </div>
                     </div>
@@ -399,8 +403,8 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
                     </div>
 
                     <div class="field" id="remainingWrap" hidden>
-                        <label>Sisa Waktu Menuju Panen (Hari / Jam / Menit)</label>
-                        <div class="dur-grid">
+                        <label>Sisa Waktu Menuju Panen (Hari / Jam / Menit / Detik)</label>
+                        <div class="dur-grid dur-grid-4">
                             <div class="dur-box">
                                 <input id="fRemDays" type="number" min="0" max="365" value="0">
                                 <span>Hari</span>
@@ -411,7 +415,11 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
                             </div>
                             <div class="dur-box">
                                 <input id="fRemMins" type="number" min="0" max="59" value="0">
-                                <span>Menit</span>
+                                <span>Mnt</span>
+                            </div>
+                            <div class="dur-box">
+                                <input id="fRemSecs" type="number" min="0" max="59" value="0">
+                                <span>Dtk</span>
                             </div>
                         </div>
                     </div>
@@ -544,6 +552,6 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success'], $_SESSION['auth_tab'
 
 <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-<script src="/js/app.js?v=4"></script>
+<script src="/js/app.js?v=5"></script>
 </body>
 </html>

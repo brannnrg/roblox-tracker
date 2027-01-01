@@ -754,6 +754,9 @@ body {
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
 }
+.dur-grid.dur-grid-4 {
+    grid-template-columns: repeat(4, 1fr);
+}
 .dur-box {
     display: flex;
     align-items: center;

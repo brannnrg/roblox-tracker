@@ -27,12 +27,17 @@ function format_world_row(array $r): array
         $computedStatus = ($harvestTs <= $nowTs) ? 'ready' : 'growing';
     }
 
+    $durSec = isset($r['duration_seconds']) && (int) $r['duration_seconds'] > 0
+        ? (int) $r['duration_seconds']
+        : ((int) $r['duration_minutes'] * 60);
+
     return [
         'id'                => (int) $r['id'],
         'world_name'        => (string) $r['world_name'],
         'farmable'          => (string) $r['farmable'],
         'preset_key'        => (string) $r['preset_key'],
         'duration_minutes'  => (int) $r['duration_minutes'],
+        'duration_seconds'  => $durSec,
         'tree_count'        => (int) $r['tree_count'],
         'status'            => $computedStatus,
         'planted_at'        => $r['planted_at'],
@@ -48,9 +53,31 @@ function format_world_row(array $r): array
     ];
 }
 
+function ensure_duration_seconds_schema(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM farm_worlds LIKE 'duration_seconds'")->fetch();
+        if (! $col) {
+            $pdo->exec('ALTER TABLE farm_worlds ADD COLUMN duration_seconds INT UNSIGNED NOT NULL DEFAULT 86400 AFTER duration_minutes');
+            $pdo->exec("UPDATE farm_worlds SET duration_seconds = duration_minutes * 60");
+        }
+        // Sinkronkan preset baru untuk Pepper (1j 3m 45d = 3825s) & Fish Tank (20j 55m 50d = 75350s)
+        $pdo->exec("UPDATE farm_worlds SET duration_minutes = 64, duration_seconds = 3825 WHERE preset_key = 'pepper' AND duration_seconds <> 3825");
+        $pdo->exec("UPDATE farm_worlds SET duration_minutes = 1256, duration_seconds = 75350 WHERE preset_key = 'ftank' AND duration_seconds <> 75350");
+    } catch (Throwable $e) {
+        // Abaikan jika gagal; fallback ke duration_minutes tetap aman
+    }
+}
+
 function fetch_user_state(int $userId): array
 {
     $pdo = db();
+    ensure_duration_seconds_schema($pdo);
 
     $wStmt = $pdo->prepare(
         'SELECT w.*, a.nick AS joined_worker_nick, a.level AS joined_worker_level
@@ -278,14 +305,22 @@ if ($method === 'POST') {
         if ($farmable === '' && $presetKey !== 'custom') {
             $farmable = $presets[$presetKey]['label'];
         }
-        $duration = (int) ($data['duration_minutes'] ?? 0);
-        if ($duration < 1 && $presetKey !== 'custom') {
-            $duration = (int) $presets[$presetKey]['minutes'];
+        $durationSec = (int) ($data['duration_seconds'] ?? 0);
+        if ($durationSec < 1) {
+            $durationMinIn = (int) ($data['duration_minutes'] ?? 0);
+            if ($durationMinIn > 0) {
+                $durationSec = $durationMinIn * 60;
+            } elseif ($presetKey !== 'custom') {
+                $durationSec = (int) $presets[$presetKey]['seconds'];
+            } else {
+                $durationSec = 86400;
+            }
         }
-        $duration  = max(1, min(525600, $duration));
-        $treeCount = max(0, min(100000, (int) ($data['tree_count'] ?? 0)));
-        $notes     = mb_substr(trim((string) ($data['notes'] ?? '')), 0, 255);
-        $plantMode = (string) ($data['plant_mode'] ?? 'now'); // 'now' | 'remaining' | 'breaking' | 'empty' | 'keep'
+        $durationSec = max(1, min(31536000, $durationSec));
+        $duration    = max(1, (int) round($durationSec / 60));
+        $treeCount   = max(0, min(100000, (int) ($data['tree_count'] ?? 0)));
+        $notes       = mb_substr(trim((string) ($data['notes'] ?? '')), 0, 255);
+        $plantMode   = (string) ($data['plant_mode'] ?? 'now'); // 'now' | 'remaining' | 'breaking' | 'empty' | 'keep'
 
         if (mb_strlen($worldName) < 1 || mb_strlen($worldName) > 48) {
             json_response(['ok' => false, 'error' => 'Nama world wajib diisi (1–48 karakter).'], 422);
@@ -293,6 +328,8 @@ if ($method === 'POST') {
         if ($farmable === '') {
             json_response(['ok' => false, 'error' => 'Nama bibit / farmable wajib diisi.'], 422);
         }
+
+        ensure_duration_seconds_schema($pdo);
 
         [$workerAccId, $workerNick] = resolve_worker(
             $pdo,
@@ -310,12 +347,14 @@ if ($method === 'POST') {
             $now       = time();
             $status    = 'growing';
             $plantedAt = date('Y-m-d H:i:s', $now);
-            $harvestAt = date('Y-m-d H:i:s', $now + ($duration * 60));
+            $harvestAt = date('Y-m-d H:i:s', $now + $durationSec);
         } elseif ($plantMode === 'remaining') {
-            $remMin    = max(0, min(525600, (int) ($data['remaining_minutes'] ?? 0)));
+            $remSec = isset($data['remaining_seconds'])
+                ? max(0, min(31536000, (int) $data['remaining_seconds']))
+                : max(0, min(525600, (int) ($data['remaining_minutes'] ?? 0))) * 60;
             $now       = time();
-            $harvestTs = $now + ($remMin * 60);
-            $plantedTs = max(0, $harvestTs - ($duration * 60));
+            $harvestTs = $now + $remSec;
+            $plantedTs = max(0, $harvestTs - $durationSec);
             $status    = 'growing';
             $plantedAt = date('Y-m-d H:i:s', $plantedTs);
             $harvestAt = date('Y-m-d H:i:s', $harvestTs);
@@ -327,11 +366,11 @@ if ($method === 'POST') {
         if ($action === 'create') {
             $stmt = $pdo->prepare(
                 'INSERT INTO farm_worlds
-                    (user_id, world_name, farmable, preset_key, duration_minutes, tree_count, status, planted_at, harvest_at, break_started_at, worker_account_id, worker_nick, notes)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    (user_id, world_name, farmable, preset_key, duration_minutes, duration_seconds, tree_count, status, planted_at, harvest_at, break_started_at, worker_account_id, worker_nick, notes)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $stmt->execute([
-                $userId, $worldName, $farmable, $presetKey, $duration, $treeCount,
+                $userId, $worldName, $farmable, $presetKey, $duration, $durationSec, $treeCount,
                 $status, $plantedAt, $harvestAt, $breakStartedAt, $workerAccId, $workerNick,
                 $notes !== '' ? $notes : null,
             ]);
@@ -359,14 +398,14 @@ if ($method === 'POST') {
 
         $upd = $pdo->prepare(
             'UPDATE farm_worlds
-             SET world_name = ?, farmable = ?, preset_key = ?, duration_minutes = ?, tree_count = ?,
+             SET world_name = ?, farmable = ?, preset_key = ?, duration_minutes = ?, duration_seconds = ?, tree_count = ?,
                  status = ?, planted_at = ?, harvest_at = ?, discord_notified_at = ?, break_started_at = ?,
                  worker_account_id = ?, worker_nick = ?, notes = ?
              WHERE id = ? AND user_id = ?'
         );
         $resetNotif = ($plantMode === 'keep') ? $existing['discord_notified_at'] : null;
         $upd->execute([
-            $worldName, $farmable, $presetKey, $duration, $treeCount,
+            $worldName, $farmable, $presetKey, $duration, $durationSec, $treeCount,
             $status, $plantedAt, $harvestAt, $resetNotif, $breakStartedAt,
             $workerAccId, $workerNick, $notes !== '' ? $notes : null,
             $id, $userId,
@@ -413,6 +452,7 @@ if ($method === 'POST') {
 
     // 1-klik: TANAM SEKARANG (Plant / Re-Plant / Selesai Break -> Langsung Tanam)
     if ($action === 'plant') {
+        ensure_duration_seconds_schema($pdo);
         $id   = (int) ($data['id'] ?? 0);
         $stmt = $pdo->prepare('SELECT * FROM farm_worlds WHERE id = ? AND user_id = ? LIMIT 1');
         $stmt->execute([$id, $userId]);
@@ -422,9 +462,11 @@ if ($method === 'POST') {
         }
 
         $now       = time();
-        $dur       = max(1, (int) $row['duration_minutes']);
+        $durSec    = isset($row['duration_seconds']) && (int) $row['duration_seconds'] > 0
+            ? (int) $row['duration_seconds']
+            : max(60, (int) $row['duration_minutes'] * 60);
         $plantedAt = date('Y-m-d H:i:s', $now);
-        $harvestAt = date('Y-m-d H:i:s', $now + ($dur * 60));
+        $harvestAt = date('Y-m-d H:i:s', $now + $durSec);
 
         // Lepas worker saat selesai break & mulai tumbuh agar akun siap kerja di world lain
         $upd = $pdo->prepare(

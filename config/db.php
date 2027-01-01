@@ -135,22 +135,22 @@ function esc(string $value): string
 }
 
 /**
- * Daftar preset bibit & provider Growtopia / Growblox populer (durasi akurat dalam menit).
+ * Daftar preset bibit & provider Growtopia / Growblox (durasi akurat sampai detik).
  */
 function farm_presets(): array
 {
     return [
-        'laser_grid' => ['label' => 'Laser Grid (LGrid)',     'minutes' => 4756,  'tag' => '3h 7j 16m', 'color' => '#22D3EE'],
-        'chand'      => ['label' => 'Chandelier (Chand)',     'minutes' => 10545, 'tag' => '7h 7j 45m', 'color' => '#FBBF24'],
-        'pepper'     => ['label' => 'Pepper Tree',            'minutes' => 2006,  'tag' => '1h 9j 26m', 'color' => '#FB7185'],
-        'ftank'      => ['label' => 'Fish Tank (FTank)',      'minutes' => 1536,  'tag' => '1h 1j 36m', 'color' => '#38BDF8'],
-        'sorcerer'   => ['label' => "Sorcerer's Stone",       'minutes' => 6866,  'tag' => '4h 18j 26m','color' => '#A855F7'],
-        'venus'      => ['label' => 'Venus Guytrap',          'minutes' => 1717,  'tag' => '1h 4j 37m', 'color' => '#4ADE80'],
-        'htb'        => ['label' => 'High Tech Block',        'minutes' => 4000,  'tag' => '2h 18j 40m','color' => '#60A5FA'],
-        'sci_stat'   => ['label' => 'Science Station',        'minutes' => 720,   'tag' => '12j 0m',    'color' => '#34D399'],
-        'tackle'     => ['label' => 'Tackle Box',             'minutes' => 2880,  'tag' => '2h 0j 0m',  'color' => '#F97316'],
-        'atm'        => ['label' => 'ATM Machine',            'minutes' => 1380,  'tag' => '23j 0m',    'color' => '#A3E635'],
-        'custom'     => ['label' => 'Custom Durasi',          'minutes' => 1440,  'tag' => 'Bebas',     'color' => '#94A3B8'],
+        'ftank'      => ['label' => 'Fish Tank (FTank)',      'minutes' => 1256,  'seconds' => 75350,  'tag' => '20j 55m 50d', 'color' => '#38BDF8'],
+        'pepper'     => ['label' => 'Pepper Tree',            'minutes' => 64,    'seconds' => 3825,   'tag' => '1j 3m 45d',   'color' => '#FB7185'],
+        'chand'      => ['label' => 'Chandelier (Chand)',     'minutes' => 10545, 'seconds' => 632700, 'tag' => '7h 7j 45m',   'color' => '#FBBF24'],
+        'laser_grid' => ['label' => 'Laser Grid (LGrid)',     'minutes' => 4756,  'seconds' => 285360, 'tag' => '3h 7j 16m',   'color' => '#22D3EE'],
+        'sorcerer'   => ['label' => "Sorcerer's Stone",       'minutes' => 6866,  'seconds' => 411960, 'tag' => '4h 18j 26m',  'color' => '#A855F7'],
+        'venus'      => ['label' => 'Venus Guytrap',          'minutes' => 1717,  'seconds' => 103020, 'tag' => '1h 4j 37m',   'color' => '#4ADE80'],
+        'htb'        => ['label' => 'High Tech Block',        'minutes' => 4000,  'seconds' => 240000, 'tag' => '2h 18j 40m',  'color' => '#60A5FA'],
+        'sci_stat'   => ['label' => 'Science Station',        'minutes' => 720,   'seconds' => 43200,  'tag' => '12j 0m',      'color' => '#34D399'],
+        'tackle'     => ['label' => 'Tackle Box',             'minutes' => 2880,  'seconds' => 172800, 'tag' => '2h 0j 0m',    'color' => '#F97316'],
+        'atm'        => ['label' => 'ATM Machine',            'minutes' => 1380,  'seconds' => 82800,  'tag' => '23j 0m',      'color' => '#A3E635'],
+        'custom'     => ['label' => 'Custom Durasi',          'minutes' => 1440,  'seconds' => 86400,  'tag' => 'Bebas',       'color' => '#94A3B8'],
     ];
 }
 

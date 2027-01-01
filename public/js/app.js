@@ -356,7 +356,7 @@
             var st = getLiveStatus(w, nowSec);
             var preset = PRESETS[w.preset_key] || { color: '#22C55E' };
             var remSec = w.harvest_ts ? Math.max(0, w.harvest_ts - nowSec) : 0;
-            var totalSec = Math.max(60, Number(w.duration_minutes || 1) * 60);
+            var totalSec = Math.max(1, Number(w.duration_seconds || (w.duration_minutes || 1) * 60));
             var pct = st === 'ready' ? 100 : (st === 'breaking' ? 100 : (st === 'empty' ? 0 : Math.min(99, Math.max(2, Math.round(((totalSec - remSec) / totalSec) * 100)))));
 
             var badgeHtml = st === 'ready'
@@ -533,7 +533,7 @@
             if (cdEl) cdEl.textContent = fmtDurationShort(rem);
             var barEl = document.querySelector('[data-bar-id="' + w.id + '"]');
             if (barEl) {
-                var totalSec = Math.max(60, Number(w.duration_minutes || 1) * 60);
+                var totalSec = Math.max(1, Number(w.duration_seconds || (w.duration_minutes || 1) * 60));
                 var pct = Math.min(99, Math.max(2, Math.round(((totalSec - rem) / totalSec) * 100)));
                 barEl.style.width = pct + '%';
             }
@@ -649,14 +649,17 @@
     var fDurDays = document.getElementById('fDurDays');
     var fDurHours = document.getElementById('fDurHours');
     var fDurMins = document.getElementById('fDurMins');
+    var fDurSecs = document.getElementById('fDurSecs');
     var fPlantMode = document.getElementById('fPlantMode');
     var remWrap = document.getElementById('remainingWrap');
     var optKeep = document.getElementById('optKeep');
 
-    function setDurationInputs(totalMinutes) {
-        fDurDays.value = Math.floor(totalMinutes / 1440);
-        fDurHours.value = Math.floor((totalMinutes % 1440) / 60);
-        fDurMins.value = totalMinutes % 60;
+    function setDurationInputs(totalSeconds) {
+        var s = Math.max(1, Math.floor(totalSeconds));
+        fDurDays.value = Math.floor(s / 86400);
+        fDurHours.value = Math.floor((s % 86400) / 3600);
+        fDurMins.value = Math.floor((s % 3600) / 60);
+        if (fDurSecs) fDurSecs.value = s % 60;
     }
 
     if (fPreset) {
@@ -665,7 +668,7 @@
             var pr = PRESETS[key];
             if (pr && key !== 'custom') {
                 fFarmable.value = pr.label;
-                setDurationInputs(pr.minutes);
+                setDurationInputs(pr.seconds || (pr.minutes * 60));
             }
         });
     }
@@ -690,13 +693,13 @@
         if (world) {
             fPreset.value = PRESETS[world.preset_key] ? world.preset_key : 'custom';
             fFarmable.value = world.farmable;
-            setDurationInputs(world.duration_minutes || 1440);
+            setDurationInputs(world.duration_seconds || ((world.duration_minutes || 1440) * 60));
             optKeep.hidden = false;
             fPlantMode.value = 'keep';
         } else {
-            fPreset.value = 'laser_grid';
-            fFarmable.value = PRESETS.laser_grid ? PRESETS.laser_grid.label : 'Laser Grid (LGrid)';
-            setDurationInputs(PRESETS.laser_grid ? PRESETS.laser_grid.minutes : 4756);
+            fPreset.value = 'ftank';
+            fFarmable.value = PRESETS.ftank ? PRESETS.ftank.label : 'Fish Tank (FTank)';
+            setDurationInputs(PRESETS.ftank ? PRESETS.ftank.seconds : 75350);
             optKeep.hidden = true;
             fPlantMode.value = 'now';
         }
@@ -796,10 +799,14 @@
         formEl.addEventListener('submit', function (e) {
             e.preventDefault();
             var idVal = document.getElementById('fId').value;
-            var durMin = (Number(fDurDays.value || 0) * 1440) + (Number(fDurHours.value || 0) * 60) + Number(fDurMins.value || 0);
-            var remMin = (Number(document.getElementById('fRemDays').value || 0) * 1440)
-                + (Number(document.getElementById('fRemHours').value || 0) * 60)
-                + Number(document.getElementById('fRemMins').value || 0);
+            var durSec = (Number(fDurDays.value || 0) * 86400)
+                + (Number(fDurHours.value || 0) * 3600)
+                + (Number(fDurMins.value || 0) * 60)
+                + Number((fDurSecs && fDurSecs.value) || 0);
+            var remSec = (Number(document.getElementById('fRemDays').value || 0) * 86400)
+                + (Number(document.getElementById('fRemHours').value || 0) * 3600)
+                + (Number(document.getElementById('fRemMins').value || 0) * 60)
+                + Number((document.getElementById('fRemSecs') && document.getElementById('fRemSecs').value) || 0);
 
             apiCall({
                 action: idVal ? 'update' : 'create',
@@ -808,9 +815,10 @@
                 tree_count: Number(document.getElementById('fTreeCount').value || 0),
                 preset_key: fPreset.value,
                 farmable: fFarmable.value.trim(),
-                duration_minutes: Math.max(1, durMin),
+                duration_seconds: Math.max(1, durSec),
+                duration_minutes: Math.max(1, Math.round(durSec / 60)),
                 plant_mode: fPlantMode.value,
-                remaining_minutes: remMin,
+                remaining_seconds: Math.max(0, remSec),
                 worker_account_id: document.getElementById('fWorkerSelect').value || null,
                 worker_nick: document.getElementById('fWorkerNick').value.trim(),
                 notes: document.getElementById('fNotes').value.trim()
